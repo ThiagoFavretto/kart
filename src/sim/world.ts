@@ -6,7 +6,7 @@ import {
 } from './kart.ts';
 import { noTrack, type Projection, type Track, wrapAngle } from './track.ts';
 
-export const THINGS = ['oil', 'disc', 'hunter', 'bomb', 'wasp', 'fire', 'boomerang'] as const;
+export const THINGS = ['banana', 'disc', 'hunter', 'bomb', 'blue', 'fire', 'boomerang'] as const;
 export type ThingKind = (typeof THINGS)[number];
 export interface Thing {
   id: number; kind: ThingKind; owner: number;
@@ -17,7 +17,7 @@ export interface Thing {
 }
 export interface GameEvent { type: EventType; kart: number; value: number; x: number; y: number; z: number; item?: Item; hit?: C.HitKind }
 /** Algo que persegue um kart. `side` vai de -1 (esquerda da tela) a 1. */
-export interface Threat { kind: 'hunter' | 'wasp'; gap: number; side: number }
+export interface Threat { kind: 'hunter' | 'blue'; gap: number; side: number }
 export interface Entry { name: string; driver: number; control: Control }
 
 const THING_RADIUS = 30;
@@ -41,7 +41,7 @@ export class World {
   readonly lapSeed: number;
   /** Falso no navegador durante a corrida online: itens, golpes e moedas vêm do servidor. */
   readonly authority: boolean;
-  /** Modo de testes: a corrida não acaba, e a Vespa persegue `mark` em vez do líder. */
+  /** Modo de testes: a corrida não acaba, e o Casco azul persegue `mark` em vez do líder. */
   readonly endless: boolean;
   mark: Kart | null = null;
   private seed: number;
@@ -158,8 +158,12 @@ export class World {
         const b = track.boxes[i]!;
         if ((b.b ?? 0) !== k.track.b || this.boxes[i]! > 0 || Math.abs(track.delta(b.s, k.track.s)) > 26 || Math.abs(b.d - k.track.d) > 34) continue;
         this.boxes[i] = 60;
-        this.fill(k);
-        if (b.double) this.fill(k);
+        // F45: a segunda caixa da mesma fileira some, mas não dá nada; encostar também na dupla completa os dois.
+        if (Math.abs(k.prog - k.boxAt) >= C.BOX_ROW) { k.boxAt = k.prog; k.boxGot = 0; }
+        const more = (b.double ? 2 : 1) - k.boxGot;
+        if (more <= 0) continue;
+        k.boxGot += more;
+        for (let n = 0; n < more; n++) this.fill(k);
         this.emit('box', k);
       }
       for (let i = 0; i < track.coins.length; i++) {
@@ -209,7 +213,7 @@ export class World {
     const item = RING[slot.item]![k.pick]!;
     this.spend(k, slot, k.pick);
     if (!HOLDABLE.has(item)) { this.apply(k, item); return; }
-    if (this.authority) this.spawn(k, item as ThingKind, k.input.back || item === 'oil');
+    if (this.authority) this.spawn(k, item as ThingKind, k.input.back || item === 'banana');
     this.hitInfo.item = item;
     this.emit('throw', k);
   }
@@ -270,7 +274,7 @@ export class World {
         if (item === 'bomb') this.explode({ owner: k.id, x, z, y: k.y });
         else if (!HOLDABLE.has(item)) { takeGift(o, item); this.hitInfo.item = item; this.emit('gift', o); }
         // F33: dois escudos se gastam juntos.
-        else if (!this.guard(o, x, z)) this.hit(o, item === 'oil' ? 'oil' : 'disc', k.id);
+        else if (!this.guard(o, x, z)) this.hit(o, item === 'banana' ? 'banana' : 'disc', k.id);
       }
     }
   }
@@ -310,7 +314,7 @@ export class World {
       case 'plant': k.plant = C.PLANT.frames; k.bite = 0; break;
       case 'wave': if (this.authority) this.wave(k); break;
       case 'storm': if (this.authority) this.storm(k); break;
-      case 'wasp': if (this.authority) { this.rareLock = 25 * C.FPS; this.spawn(k, 'wasp', false); } break;
+      case 'blue': if (this.authority) { this.rareLock = 25 * C.FPS; this.spawn(k, 'blue', false); } break;
     }
     this.hitInfo.item = item;
     this.emit('use', k);
@@ -339,7 +343,7 @@ export class World {
     const x = k.x + Math.sin(k.yaw) * P.reach, z = k.z + Math.cos(k.yaw) * P.reach;
     const near = (o: { x: number; z: number }) => Math.hypot(o.x - x, o.z - z) < P.radius;
     for (const o of this.karts) if (o !== k && o.respawn <= 0 && Math.abs(o.y - k.y) < 30 && near(o)) this.hit(o, 'plant', k.id);
-    this.things = this.things.filter((e) => e.kind === 'wasp' || !near(e));
+    this.things = this.things.filter((e) => e.kind === 'blue' || !near(e));
     this.track.coins.forEach((c, i) => { if (this.coins[i]! <= 0 && Math.abs(this.track.delta(c.s, k.track.s)) < 200 && (c.b ?? 0) === k.track.b && near(this.track.place(c.s, c.d, c.b))) this.takeCoin(k, i); });
   }
 
@@ -353,7 +357,7 @@ export class World {
     const item = k.held as ThingKind;
     k.held = null;
     if (k.stop > 0) return;
-    if (this.authority) this.spawn(k, item, k.input.back || item === 'oil');
+    if (this.authority) this.spawn(k, item, k.input.back || item === 'banana');
     this.hitInfo.item = item;
     this.emit('throw', k);
   }
@@ -371,7 +375,7 @@ export class World {
   add(kind: ThingKind, at: { x: number; z: number; i: number; dir: number; owner: number; target: number }): Thing {
     const { x, z, dir, owner, target } = at;
     const track = this.track.project(x, z, at.i, noTrack(at.i), 10);
-    const speed = kind === 'oil' || kind === 'bomb' ? 0 : C.SHOT[kind];
+    const speed = kind === 'banana' || kind === 'bomb' ? 0 : C.SHOT[kind];
     const e: Thing = { id: this.nextThing++, kind, owner, x, y: track.y, z, dir, speed, track, age: 0, bounces: 0, target, left: 0 };
     this.things.push(e);
     if (this.things.length > 60) this.things.shift();
@@ -387,7 +391,7 @@ export class World {
   threats(k: Kart): Threat[] {
     const best = new Map<string, Threat>();
     for (const e of this.things) {
-      if (e.target !== k.id || (e.kind !== 'hunter' && e.kind !== 'wasp')) continue;
+      if (e.target !== k.id || (e.kind !== 'hunter' && e.kind !== 'blue')) continue;
       const dx = e.x - k.x, dz = e.z - k.z, gap = Math.hypot(dx, dz);
       if (gap >= (best.get(e.kind)?.gap ?? Infinity)) continue;
       const left = dx * Math.cos(k.yaw) - dz * Math.sin(k.yaw);
@@ -424,7 +428,7 @@ export class World {
   private stepThing(e: Thing): boolean {
     const { track } = this;
     e.age++;
-    if (e.kind === 'wasp') return this.stepWasp(e);
+    if (e.kind === 'blue') return this.stepBlue(e);
     if (e.kind === 'boomerang') return this.stepBoomerang(e);
     if (e.speed > 0) {
       if (e.target >= 0) this.home(e);
@@ -458,12 +462,12 @@ export class World {
       // Item segurado atrás bloqueia o que vem por trás (F6).
       const fromBehind = -(Math.sin(k.yaw) * -dx + Math.cos(k.yaw) * -dz) > 0;
       if (k.held && e.speed > 0 && fromBehind) { k.held = null; this.emit('block', k); return false; }
-      this.hit(k, e.kind === 'oil' || e.kind === 'fire' ? e.kind : 'disc', e.owner);
+      this.hit(k, e.kind === 'banana' || e.kind === 'fire' ? e.kind : 'disc', e.owner);
       return false;
     }
-    // Discos destroem óleo e outros discos.
+    // Discos destroem bananas e outros discos.
     if (e.speed > 0) {
-      const other = this.things.find((o) => o !== e && o.age >= 0 && !(o.kind === 'fire' && e.kind === 'fire') && o.kind !== 'wasp' && Math.abs(o.y - e.y) < 30 && Math.hypot(o.x - e.x, o.z - e.z) < 24);
+      const other = this.things.find((o) => o !== e && o.age >= 0 && !(o.kind === 'fire' && e.kind === 'fire') && o.kind !== 'blue' && Math.abs(o.y - e.y) < 30 && Math.hypot(o.x - e.x, o.z - e.z) < 24);
       if (other) { other.age = -Infinity; if (other.kind === 'bomb') this.explode(other); return false; }
     }
     return e.age > -Infinity;
@@ -503,20 +507,26 @@ export class World {
     e.dir = wrapAngle(e.dir + Math.max(-0.09, Math.min(0.09, wrapAngle(Math.atan2(p.x - e.x, p.z - e.z) - e.dir))));
   }
 
-  private stepWasp(e: Thing): boolean {
+  /** F44: corre pelo chão, no meio da pista, e derruba quem encontra até o líder. */
+  private stepBlue(e: Thing): boolean {
     const lead = this.mark ?? this.karts.find((k) => k.place === 1 + this.karts.filter((o) => o.finish !== null).length);
     if (!lead || e.age > 1800) return false;
     e.target = lead.id;
     const gap = Math.hypot(lead.x - e.x, lead.z - e.z);
     const p = gap < 500 && Math.abs(lead.y - e.y) < 2 * FLOOR ? lead : this.track.ahead(e.track.s, 260, 0, e.track.b);
     e.dir = Math.atan2(p.x - e.x, p.z - e.z);
-    const speed = Math.min(gap < C.SHOT.lock ? C.SHOT.waspLocked : e.speed, gap);
+    const speed = Math.min(gap < C.SHOT.lock ? C.SHOT.blueLocked : e.speed, gap);
     e.x += Math.sin(e.dir) * speed;
     e.z += Math.cos(e.dir) * speed;
     this.track.project(e.x, e.z, e.track.i, e.track);
-    e.y = e.track.y + Math.min(70, gap);
+    const { s, d, b } = e.track;
+    e.y = e.track.y + this.track.rampHeight(s, d, b) + Math.min(C.BLUE.top, e.bounces * C.BLUE.rise);
+    for (const k of this.karts) {
+      if (k === lead || k.id === e.owner || k.respawn > 0 || Math.abs(k.y - e.y) > 30 || Math.hypot(k.x - e.x, k.z - e.z) > C.BLUE.touch) continue;
+      this.hit(k, 'disc', e.owner);
+    }
     if (gap > 25) return true;
-    // Paira um instante sobre o líder: é a janela para usar a Onda.
+    // Sobe e paira um instante sobre o líder: é a janela para usar a Onda.
     e.bounces++;
     if (e.bounces < 50) return true;
     this.explode(e);

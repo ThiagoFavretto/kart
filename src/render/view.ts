@@ -107,7 +107,7 @@ export class View {
     this.lean = world.karts.map(() => 0);
     this.wings = world.karts.map(() => 0);
     this.bank = world.karts.map(() => 0);
-    const n = world.track.boxes.length;
+    const n = world.track.boxes.length + world.track.boxes.filter((b) => b.double).length;
     this.boxes = new THREE.InstancedMesh(forma('i_caixa.vidro'), GLASS, n);
     this.symbols = new THREE.InstancedMesh(forma('i_caixa.simbolo'), SCULPT, n);
     this.coins = new THREE.InstancedMesh(forma('i_moeda.tudo'), SCULPT, world.track.coins.length);
@@ -178,7 +178,9 @@ export class View {
     this.lean[i]! += ((k.drift ? k.drift * 0.42 + steer * 0.14 : steer * 0.07) - this.lean[i]!) * Math.min(1, dt * 10);
     let turn = this.lean[i]!;
     if (k.stop > 0) turn += this.time * 13;
-    if (k.launched && k.trick) turn += Math.min(1, (this.time * 2.2) % 1) * Math.PI * 2;
+    // Uma volta ou uma olhada para trás, e o piloto retoma o volante ainda no ar.
+    const { arms } = m, u = arms.andamento('giro');
+    turn += u * u * (3 - 2 * u) * Math.PI * 2 + Math.sin(arms.andamento('olha') * Math.PI) * 0.55;
     // Abre crescendo, e o kart deita para o lado da curva.
     const open = (this.wings[i]! += ((k.glide ? 1 : 0) - this.wings[i]!) * Math.min(1, dt * 12));
     m.glider.visible = open > 0.04;
@@ -279,10 +281,11 @@ export class View {
     const k = this.world.karts[e.kart], arms = this.karts[e.kart]?.arms;
     if (!k || !arms) return;
     if (e.type === 'throw') this.thrown.push({ kind: e.item!, kart: e.kart, at: this.time });
-    if (e.type === 'throw') arms.faz(k.input.back || e.item === 'oil' ? 'lancaTras' : 'lanca');
+    if (e.type === 'throw') arms.faz(k.input.back || e.item === 'banana' ? 'lancaTras' : 'lanca');
     else if (e.type === 'use' || e.type === 'deploy') arms.faz('ativa');
     else if (e.type === 'hit' && e.value >= 0 && e.value !== e.kart) this.karts[e.value]?.arms.faz('festeja');
-    else if (e.type === 'trick') arms.faz('festeja');
+    // F46: na asa, a manobra é sempre a mesma.
+    else if (e.type === 'trick') arms.faz(k.glide || Math.random() < 0.5 ? 'olha' : 'giro');
   }
 
   /** Peças girando em volta do kart. */
@@ -353,18 +356,22 @@ export class View {
 
   private drawPickups(): void {
     const { tmp, world } = this, { track } = world;
-    const put = (mesh: THREE.InstancedMesh, i: number, { s, d, b }: Spot, up: number, size: number, tilt: number) => {
+    const put = (mesh: THREE.InstancedMesh, i: number, { s, d, b }: Spot, up: number, size: number, tilt: number, turn = i) => {
       const p = track.place(s, d, b);
       tmp.position.set(p.x * SCALE, p.y * SCALE + up, p.z * SCALE);
-      tmp.rotation.set(tilt, this.time * 1.8 + i, tilt);
+      tmp.rotation.set(tilt, this.time * 1.8 + turn, tilt);
       tmp.scale.setScalar(size);
       tmp.updateMatrix();
       mesh.setMatrixAt(i, tmp.matrix);
     };
+    let top = track.boxes.length;
     track.boxes.forEach((b, i) => {
-      const up = 1.3 + Math.sin(this.time * 2 + i) * 0.1, size = world.boxes[i]! > 0 ? 0 : b.double ? 1.35 : 1;
-      put(this.boxes, i, b, up, size, 0.5);
+      const up = (b.double ? 0.95 : 1.3) + Math.sin(this.time * 2 + i) * 0.1, size = world.boxes[i]! > 0 ? 0 : 1, tilt = b.double ? 0 : 0.5;
+      put(this.boxes, i, b, up, size, tilt);
       put(this.symbols, i, b, up, size, 0);
+      if (!b.double) return;
+      put(this.boxes, top, b, up + 1.5, size, tilt, i);
+      put(this.symbols, top++, b, up + 1.5, size, 0, i);
     });
     track.coins.forEach((c, i) => put(this.coins, i, c, 0.9, world.coins[i]! > 0 ? 0 : 1, 0));
     this.boxes.instanceMatrix.needsUpdate = this.symbols.instanceMatrix.needsUpdate = this.coins.instanceMatrix.needsUpdate = true;
@@ -394,7 +401,6 @@ export class View {
       g.rotation.y = e.kind === 'disc' || e.kind === 'hunter' ? this.time * 12 : e.kind === 'boomerang' ? this.time * 22 : e.dir;
       if (e.kind === 'fire') this.sparks.emit(e.x * SCALE, e.y * SCALE + 0.5, e.z * SCALE, Math.random() < 0.5 ? 0xff5a0a : 0xffb020, 0.5, 0.42, 0.32, 0.8, 'brilho', -2);
       if (e.kind === 'bomb' && Math.random() < 0.7) this.sparks.emit(e.x * SCALE, e.y * SCALE + 1.35, e.z * SCALE, 0xffc24a, 1.2, 0.09, 0.35, 2.5, 'faisca');
-      (g.userData.bate as ((t: number) => void) | undefined)?.(this.time);
       if (e.kind === 'bomb') g.scale.setScalar(1 + Math.sin(this.time * 16) * 0.06);
     }
     for (const [id, g] of this.things) if (!seen.has(id)) { this.race.remove(g); this.things.delete(id); }
@@ -444,7 +450,7 @@ export class View {
 }
 
 /** Tamanho das peças do anel; a forma original é a do item solto na pista. */
-const PIECE_SIZE: Partial<Record<Item, number>> = { oil: 0.6, disc: 0.72, hunter: 0.72, turbo: 0.6, bomb: 0.62, squid: 0.6, star: 0.55, coin: 0.7 };
+const PIECE_SIZE: Partial<Record<Item, number>> = { banana: 0.6, disc: 0.72, hunter: 0.72, turbo: 0.6, bomb: 0.62, squid: 0.6, star: 0.55, coin: 0.7 };
 
 const SCULPT = pintura({ contorno: 0.5 });
 /** Vidro da caixa de item: arco-íris que muda com o ângulo, claro nas bordas. */

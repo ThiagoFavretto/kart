@@ -12,7 +12,7 @@ const shoot = (w: World, kind: 'disc' | 'hunter' | 'fire', from: number) => {
 };
 
 describe('trios (F33 a F36)', () => {
-  it.each([['disc3', 'disc'], ['hunter3', 'hunter'], ['oil3', 'oil']] as const)('%s: o primeiro toque arma, os outros três lançam um por vez', (item, thing) => {
+  it.each([['disc3', 'disc'], ['hunter3', 'hunter'], ['banana3', 'banana']] as const)('%s: o primeiro toque arma, os outros três lançam um por vez', (item, thing) => {
     const w = still(2), k = w.karts[0]!;
     give(w, 0, item);
     press(w, 0); w.step();
@@ -176,7 +176,7 @@ describe('carrossel (F40)', () => {
     press(w, 1); w.step();
     for (let i = 0; i < 8; i++) { press(w, 1); run(w, 12); w.karts[1]!.star = 0; }
     const used = w.events.filter((e) => e.kart === 1 && (e.type === 'use' || e.type === 'throw')).map((e) => e.item!);
-    expect([...used].sort()).toEqual(['bomb', 'coin', 'disc', 'hunter', 'oil', 'squid', 'star', 'turbo']);
+    expect([...used].sort()).toEqual(['banana', 'bomb', 'coin', 'disc', 'hunter', 'squid', 'star', 'turbo']);
     expect(w.karts[1]!.slots[0]).toBeNull();
   });
   it('o computador não recebe (F40)', () => {

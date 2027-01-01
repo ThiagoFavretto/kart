@@ -55,6 +55,28 @@ it('online, o jogador recebe o aviso de casco e vê a planta dos outros', () => 
   expect(local.karts[2]!.plant).toBeGreaterThan(0);
 });
 
+it('quem demora a carregar não vê os outros largarem antes do JÁ', () => {
+  const entries = [0, 1, 2].map((i) => ({ name: '', driver: i, control: i ? 'bot' as const : 'remote' as const }));
+  const server = new World(track, entries, 3), local = new World(track, entries.map((e, i) => ({ ...e, control: i ? 'remote' as const : 'human' as const })), 3, { authority: false });
+  const race = new OnlineRace({ sendState() {}, send() {} } as unknown as NetClient, local, local.karts[0]!);
+  expect(race.waiting).toBe(true);
+  // O navegador perde 90 quadros no meio da contagem.
+  const seen: number[] = [];
+  for (let i = 0; i < 400; i++) {
+    server.step();
+    if (server.t % 3 === 0) race.push(decodeSnapshot(encodeSnapshot(server)));
+    if (i > 50 && i < 140) continue;
+    if (race.waiting) continue;
+    race.before();
+    if (local.t < 0) expect(local.karts[1]!.speed, `t ${local.t}`).toBeLessThan(0.05);
+    seen.push(local.t);
+    local.step();
+  }
+  expect(seen).toContain(0);
+  expect(local.karts[1]!.speed).toBeGreaterThan(3);
+  expect(Math.abs(local.t - server.t)).toBeLessThan(6);
+});
+
 describe('mensagens ruins', () => {
   it('tamanho errado e números inválidos são recusados', () => {
     expect(decodeState(new DataView(new ArrayBuffer(5)))).toBeNull();
@@ -81,6 +103,32 @@ describe('sala', () => {
     expect(r.world!.karts).toHaveLength(12);
     expect(r.world!.karts.filter((k) => k.control === 'remote')).toHaveLength(2);
     expect(r.join(player(3).p)).toBe('racing');
+  });
+  it('quem criou escolhe quantos o computador dirige, inclusive nenhum', () => {
+    for (const [bots, total] of [[0, 2], [3, 5], [11, 12], [99, 12]] as const) {
+      const r = new Room('ABCD'), a = player(1), b = player(2);
+      r.join(a.p); r.join(b.p);
+      r.start(a.p, 1, 5, 0, bots);
+      expect(r.world!.karts).toHaveLength(total);
+      const m = b.inbox.findLast((x) => x.t === 'start')!;
+      expect(m.t === 'start' && m.entries.filter((e) => e.player === null)).toHaveLength(total - 2);
+    }
+  });
+  it('a contagem espera a pista carregar em todos, mas não para sempre', () => {
+    const open = () => { const r = new Room('ABCD'), a = player(1), b = player(2); r.join(a.p); r.join(b.p); r.start(a.p, 1, 5); return { r, a, b }; };
+    const x = open();
+    for (let i = 0; i < 120; i++) x.r.step();
+    x.r.ready(x.a.p);
+    for (let i = 0; i < 120; i++) x.r.step();
+    expect(x.r.world!.t).toBe(-240);
+    x.r.ready(x.b.p); x.r.step();
+    expect(x.r.world!.t).toBe(-239);
+    const y = open();
+    y.r.ready(y.a.p); y.r.leave(y.b.p); y.r.step();
+    expect(y.r.world!.t).toBe(-239);
+    const z = open();
+    for (let i = 0; i < 1000; i++) z.r.step();
+    expect(z.r.world!.t).toBeGreaterThan(-240);
   });
   it('cabem 12; o 13º é recusado', () => {
     const r = new Room('ABCD');

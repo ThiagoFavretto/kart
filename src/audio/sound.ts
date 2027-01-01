@@ -19,12 +19,12 @@ const CHANCE: Record<Line, number> = { lanca: 0.8, acerta: 1, apanha: 1, turbo: 
 const PAUSE = 1.4;
 /** Som de quem anda pela pista: laço, altura e volume. */
 const MOVING: Partial<Record<ThingKind, [Clip, number, number]>> = {
-  disc: ['giro', 1, 0.5], hunter: ['giro', 1.3, 0.6], wasp: ['zumbido', 1, 0.9], bomb: ['pavio', 1, 0.6], fire: ['chama', 1.2, 0.5], boomerang: ['giro', 1.7, 0.45],
+  disc: ['giro', 1, 0.5], hunter: ['giro', 1.3, 0.6], blue: ['giro', 0.7, 1], bomb: ['pavio', 1, 0.6], fire: ['chama', 1.2, 0.5], boomerang: ['giro', 1.7, 0.45],
 };
 /** Ao usar: gravação e volume. */
 const USE: Partial<Record<Item, [Clip, number]>> = {
   star: ['estrela', 0.7], wave: ['onda', 0.8], fire: ['fogo', 0.6], rocket: ['foguete', 0.8], squid: ['tinta', 0.5], ghost: ['fantasma', 0.8],
-  oil: ['oleo', 0.7], disc: ['casco', 0.7], hunter: ['casco', 0.7], boomerang: ['bumerangue', 0.7], bomb: ['lanca', 0.8], wasp: ['lanca', 0.8], plant: ['mordida', 0.5],
+  banana: ['oleo', 0.7], disc: ['casco', 0.7], hunter: ['casco', 0.7], boomerang: ['bumerangue', 0.7], bomb: ['lanca', 0.8], blue: ['casco', 0.9], plant: ['mordida', 0.5],
 };
 
 /** Motor, batidas, poderes e vozes vêm de gravações livres; avisos e melodias são gerados. */
@@ -251,8 +251,8 @@ export class Sound {
       case 'finish': (me.place <= 3 ? [523, 659, 784, 1046, 784, 1046] : [523, 587, 659, 784]).forEach((f, i) => this.chord(f, 0.34, 0.16, i * 0.14)); if (me.place <= 3) play('festa', 0.6, { wait: 0.3 }); this.music = null; break;
     }
   }
-  /** Alarme de perseguição: duas batidas curtas no casco vermelho, sirene grave na Vespa. `near` de 0 a 1. */
-  alarm(kind: 'hunter' | 'wasp', near: number): void {
+  /** Alarme de perseguição: duas batidas curtas no casco vermelho, sirene grave no azul. `near` de 0 a 1. */
+  alarm(kind: 'hunter' | 'blue', near: number): void {
     const v = 0.1 + near * 0.12;
     if (kind === 'hunter') { this.tone(988, 0.07, 'triangle', v); this.tone(784, 0.07, 'triangle', v, 0, 0.08); }
     else this.tone(466, 0.2, 'triangle', v * 1.3, 698);

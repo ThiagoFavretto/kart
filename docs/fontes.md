@@ -47,6 +47,9 @@ Consultadas em 01/01/2027. Confiança: **A** = fabricante ou documentação ofic
 | F41 | [Mario Wiki: dirigir debaixo d'água](https://www.mariowiki.com/Underwater_driving) | B | muda velocidade, curva e derrapagem; hélice atrás; cancela a asa |
 | F42 | [Mario Wiki: Asa](https://www.mariowiki.com/Glider) | B | abre sozinha na rampa de voo; no 8 não dá para recolher |
 | F43 | Mario Wiki, páginas de pistas: [Water Park](https://www.mariowiki.com/Water_Park), [Shy Guy Falls](https://www.mariowiki.com/Shy_Guy_Falls), [Sunshine Airport](https://www.mariowiki.com/Sunshine_Airport), [Dolphin Shoals](https://www.mariowiki.com/Dolphin_Shoals), [Cloudtop Cruise](https://www.mariowiki.com/Cloudtop_Cruise), [Thwomp Ruins](https://www.mariowiki.com/Thwomp_Ruins), [Mount Wario](https://www.mariowiki.com/Mount_Wario), [Dragon Driftway](https://www.mariowiki.com/Dragon_Driftway), [Wild Woods](https://www.mariowiki.com/Wild_Woods) | B | sequência de trechos de cada pista |
+| F44 | [Mario Wiki: Casco Azul](https://www.mariowiki.com/Spiny_Shell_(blue)) | B | desde o Mario Kart 7 corre pelo chão e volta a atingir quem está no caminho; manual do 8: persegue o primeiro "knocking over any vehicles it hits along the way"; some depois de uma distância |
+| F45 | [Mario Wiki: Caixa de Item](https://www.mariowiki.com/Item_Box) | B | no 8 Deluxe, quem passa por duas caixas da mesma fileira faz as duas sumirem e recebe um item só; a caixa dupla dá dois e fica em lugar fixo |
+| F46 | [Mario Wiki: Impulso de Salto](https://www.mariowiki.com/Jump_Boost) | B | o 8 segue as regras do 7: animação rápida, impulso ao pousar; na rampa de voo a manobra é sempre a mesma; várias manobras no mesmo salto só chegaram no Mario Kart World |
 
 F29 a F32 foram lidas pelo resumo da busca, não pela página inteira.
 

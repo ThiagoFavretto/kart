@@ -24,7 +24,7 @@ const hud = new Hud();
 const test = new TestPanel();
 const sound = new Sound();
 
-interface Race { world: World; me: Kart; online: OnlineRace | null; lap: number; wrong: number; done: number; alarm: number }
+interface Race { world: World; me: Kart; online: OnlineRace | null; count: number; lap: number; wrong: number; done: number; alarm: number }
 let race: Race;
 let demo = true;
 let testing = false;
@@ -33,7 +33,9 @@ let net: NetClient | null = null;
 let lobby: Extract<ServerMessage, { t: 'lobby' }> | null = null;
 
 // ---------- preferências ----------
-const saved = JSON.parse(localStorage.getItem('kart') ?? '{}') as { name?: string; driver?: number; assist?: boolean; autogas?: boolean; level?: string; track?: number };
+const saved = JSON.parse(localStorage.getItem('kart') ?? '{}') as { name?: string; driver?: number; assist?: boolean; autogas?: boolean; level?: string; track?: number; bots?: number };
+/** Quantos o computador dirige na sala; passando das vagas livres, completa a grade. */
+let bots = saved.bots ?? MAX_KARTS;
 let chosen = tracks[saved.track ?? 0] ? (saved.track ?? 0) : 0;
 const pref = {
   get name() { return cleanName($<HTMLInputElement>('name').value); },
@@ -78,7 +80,7 @@ $('items').append(...ITEMS.map((item) => {
   li.append(text);
   return li;
 }));
-const save = () => localStorage.setItem('kart', JSON.stringify({ name: $<HTMLInputElement>('name').value, driver: pref.driver, assist: pref.assist, autogas: pref.autogas, level: String(pref.level), track: chosen }));
+const save = () => localStorage.setItem('kart', JSON.stringify({ name: $<HTMLInputElement>('name').value, driver: pref.driver, assist: pref.assist, autogas: pref.autogas, level: String(pref.level), track: chosen, bots }));
 $('menu').addEventListener('change', save);
 
 // ---------- telas ----------
@@ -98,7 +100,7 @@ function begin(entries: Entry[], me: number, seed: number, online: boolean, test
   if (testes) world.t = -1;
   const kart = world.karts[me]!;
   kart.assist = pref.assist;
-  race = { world, me: kart, online: online && net ? net.attach(world, kart) : null, lap: 1, wrong: 0, done: 0, alarm: 0 };
+  race = { world, me: kart, online: online && net ? net.attach(world, kart) : null, count: 4, lap: 1, wrong: 0, done: 0, alarm: 0 };
   demo = false;
   paused = false;
   view.load(world, kart);
@@ -122,7 +124,7 @@ function attract(): void {
   sound.stopRace();
   const world = new World(tracks[chosen]!, Array.from({ length: MAX_KARTS }, (_, i) => ({ name: '', driver: i % DRIVERS.length, control: 'bot' as const })), 11, { level: 1 });
   world.t = -1;
-  race = { world, me: world.karts[3]!, online: null, lap: 1, wrong: 0, done: 0, alarm: 0 };
+  race = { world, me: world.karts[3]!, online: null, count: 4, lap: 1, wrong: 0, done: 0, alarm: 0 };
   demo = true;
   testing = false;
   test.start(null, race.me);
@@ -206,8 +208,10 @@ function drawLobby(): void {
     return li;
   }));
   const mine = host?.id === you;
-  $('go').hidden = $('lobby-tracks').hidden = !mine;
-  $('wait').textContent = mine ? `As ${MAX_KARTS - players.length} vagas livres ficam com o computador.` : `Esperando ${host?.name ?? 'quem criou a sala'} começar.`;
+  $('go').hidden = $('lobby-tracks').hidden = $('lobby-bots').hidden = !mine;
+  const free = MAX_KARTS - players.length, n = Math.min(bots, free);
+  $('bots').replaceChildren(...Array.from({ length: free + 1 }, (_, i) => new Option(i === 0 ? 'Nenhum, só jogadores' : i === free ? `${i}, completa as ${MAX_KARTS} vagas` : String(i), String(i), i === n, i === n)));
+  $('wait').textContent = mine ? `Vão largar ${players.length + n} de ${MAX_KARTS} karts. Não precisa encher a sala.` : `Esperando ${host?.name ?? 'quem criou a sala'} começar.`;
 }
 
 // ---------- botões ----------
@@ -229,7 +233,14 @@ click('copy', () => {
   navigator.clipboard.writeText(url.href).then(() => { $('copy').textContent = 'Link copiado'; }, () => { $('copy').textContent = url.href; });
   setTimeout(() => { $('copy').textContent = 'Copiar link de convite'; }, 2500);
 });
-click('go', () => net?.send({ t: 'start', level: pref.level, track: chosen }));
+$('bots').addEventListener('change', () => {
+  const n = Number($<HTMLSelectElement>('bots').value);
+  // Quem escolhe completar continua completando se alguém entrar ou sair.
+  bots = n && n === MAX_KARTS - (lobby?.players.length ?? 1) ? MAX_KARTS : n;
+  save();
+  drawLobby();
+});
+click('go', () => net?.send({ t: 'start', level: pref.level, track: chosen, bots }));
 click('leave', () => home());
 click('resume', () => pause(false));
 click('restart', () => solo(testing));
@@ -272,6 +283,7 @@ function step(): void {
   view.snapshot();
   if (!demo) readInput(me.input, pref.autogas);
   net?.before();
+  if (net?.waiting) { hud.note('Esperando todos carregarem a pista', 10); hud.update(world, me); return; }
   test.step();
   world.step();
   net?.after();
@@ -283,9 +295,11 @@ function step(): void {
   if (demo) { if (world.ended) attract(); return; }
 
   const t = world.t;
-  if (t <= 0 && t > -240 && t % 60 === 0) {
-    if (t === 0) hud.big('JÁ!', 50);
-    else if (t >= -180) { hud.big(String(-t / 60), 55); sound.beep(); }
+  const count = Math.ceil(-t / 60);
+  if (t <= 0 && count < race.count) {
+    race.count = count;
+    if (count <= 0) hud.big('JÁ!', 50);
+    else if (count <= 3) { hud.big(String(count), 55); sound.beep(); }
   }
   const lap = lapOf(me, world.track);
   if (lap > race.lap && me.finish === null && !testing) {
@@ -316,7 +330,7 @@ function announce(type: string, mine: boolean, value: number, item?: keyof typeo
     else if (value === race.me.id) hud.note(`${thief} roubou seu item: ${ITEM_LABEL[item]}`);
     return;
   }
-  if (!mine) { if (type === 'use' && (item === 'wasp' || item === 'storm')) hud.note(`${ITEM_LABEL[item]} à solta!`); return; }
+  if (!mine) { if (type === 'use' && (item === 'blue' || item === 'storm')) hud.note(`${ITEM_LABEL[item]} à solta!`); return; }
   if (type === 'finish') hud.big(`${race.me.place}º lugar`, 140);
   else if (type === 'stall') hud.note('Acelerou cedo demais');
   else if (type === 'boost' && value === 3) hud.note('Turbo máximo!', 50);
@@ -334,6 +348,7 @@ function frame(now: number): void {
     for (; owed >= 1; owed--) step();
   }
   view.render(paused ? 1 : owed, paused ? 0 : dt);
+  race.online?.drawn();
   if (!demo) sound.update(race.me, race.world, paused);
   requestAnimationFrame(frame);
 }

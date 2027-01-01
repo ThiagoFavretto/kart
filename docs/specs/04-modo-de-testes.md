@@ -6,7 +6,7 @@ Escolher qualquer poder na hora e ver como ele funciona.
 - [x] O painel recolhe e abre por botão e pela tecla T, e não rouba o teclado da direção.
 - [x] Opção de repetir o item: ao gastar, ele volta.
 - [x] Opção de adversários: correndo ou parados à frente, para servir de alvo.
-- [x] Botões "receber": casco vermelho, Vespa azul, tinta, para ver o aviso e o efeito em mim.
+- [x] Botões "receber": casco vermelho, Casco azul, tinta, para ver o aviso e o efeito em mim.
 - [x] Não existe na corrida online.
 ## Como testar
 no jogo: `node tests/e2e/run.mjs testes` clica em cada ícone, usa o item e confere o efeito.

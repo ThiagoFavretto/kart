@@ -23,7 +23,7 @@ export class TestPanel {
       return b;
     };
     $('test-items').append(...ITEMS.map((item) => button(ICONS[item], ITEM_LABEL[item], () => this.pick(item))));
-    const incoming = { squid: () => chase(this.world!, this.me, 'squid'), hunter: () => chase(this.world!, this.me, 'hunter'), wasp: () => chase(this.world!, this.me, 'wasp') };
+    const incoming = { squid: () => chase(this.world!, this.me, 'squid'), hunter: () => chase(this.world!, this.me, 'hunter'), blue: () => chase(this.world!, this.me, 'blue') };
     $('test-in').append(...Object.entries(incoming).map(([kind, run]) => button(ICONS[kind as Item], `Receber ${ITEM_LABEL[kind as Item]}`, run)));
     $('test-rivals').addEventListener('change', () => { if (this.world) gather(this.world, this.me, this.mode, true); $('test-rivals').blur(); });
     $('test-repeat').addEventListener('change', () => $('test-repeat').blur());

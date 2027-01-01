@@ -3,8 +3,8 @@ import { BRACO, LARGO } from './art/medidas.ts';
 import { peca } from './models.ts';
 
 /** O que o piloto está fazendo. Poses e tempos: decisão nossa. */
-export type Gesto = 'lanca' | 'lancaTras' | 'ativa' | 'festeja' | 'solta';
-const DURA: Record<Gesto, number> = { lanca: 0.5, lancaTras: 0.55, ativa: 0.7, festeja: 1.5, solta: 0.3 };
+export type Gesto = 'lanca' | 'lancaTras' | 'ativa' | 'festeja' | 'solta' | 'giro' | 'olha';
+const DURA: Record<Gesto, number> = { lanca: 0.5, lancaTras: 0.55, ativa: 0.7, festeja: 1.5, solta: 0.3, giro: 0.5, olha: 0.75 };
 export interface Estado {
   /** Volante, de -1 a 1, positivo para a esquerda. */
   volante: number;
@@ -48,6 +48,8 @@ export class Bracos {
     pai.add(this.palma);
   }
 
+  /** De 0 a 1 enquanto faz esse gesto; 0 fora dele. */
+  andamento(g: Gesto): number { return this.gesto === g ? this.idade / DURA[g] : 0; }
   faz(g: Gesto): void { this.gesto = g; this.idade = 0; }
   /** Tranco do corpo no arremesso, de -1 (para trás) a 1. */
   get tranco(): number {
@@ -69,10 +71,12 @@ export class Bracos {
       let rapido = 14;
       const w = this.folga;
       if (e.atingido) { q.set(0.55 + w, 1.5 + Math.sin(tempo * 26 + p.lado) * 0.12, 0.1 + Math.cos(tempo * 23 + p.lado) * 0.15); this.baixaCabeca = 0.25; }
-      else if (g === 'festeja' || e.fim === 'vence') {
+      else if (g === 'festeja' || g === 'giro' || g === 'olha' || e.fim === 'vence') {
         const b = Math.sin(tempo * 11 + (direita ? 0 : 1.6));
         q.set(0.56 + w - b * 0.05, 1.56 + b * 0.16, 0.08);
         this.baixaCabeca = -0.16;
+        // Olha para trás, para a câmera, e volta.
+        if (g === 'olha') this.viraCabeca = suave(Math.min(u, 1 - u) * 4) * 2.6;
       } else if (e.fim === 'perde') { q.set(0.16, 0.9, 0.24); this.baixaCabeca = 0.42; }
       else if (direita && g === 'lanca') {
         // Recua um instante e chicoteia para a frente.

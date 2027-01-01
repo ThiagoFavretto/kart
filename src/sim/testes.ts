@@ -15,10 +15,10 @@ export function give(k: Kart, item: Item): void {
 export const spent = (k: Kart) => !k.slots[0] && !k.held && k.gold <= 0 && k.fire <= 0 && k.plant <= 0 && k.rocket <= 0 && k.star <= 0 && k.ghost <= 0;
 
 /** Lança um perseguidor contra o kart, vindo de trás. */
-export function chase(w: World, k: Kart, kind: 'hunter' | 'wasp' | 'squid'): void {
+export function chase(w: World, k: Kart, kind: 'hunter' | 'blue' | 'squid'): void {
   if (kind === 'squid') { k.ink = INK_FRAMES; w.emit('ink', k); return; }
   const p = w.track.place(k.track.s - 1100, 60);
-  w.mark = kind === 'wasp' ? k : w.mark;
+  w.mark = kind === 'blue' ? k : w.mark;
   w.add(kind, { x: p.x, z: p.z, i: p.i, dir: p.heading, owner: -1, target: k.id });
 }
 

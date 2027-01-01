@@ -23,7 +23,7 @@ Triplo de banana, de casco verde e de casco vermelho; lula; bumerangue; oito de 
 unitário: um teste por regra acima | no jogo: modo de testes, com captura de cada um | online: dois navegadores.
 
 ## Nomes e decisões nossas
-Banana virou Óleo; Oito virou Carrossel. Primeiro toque só arma o trio. Um casco armado cobre um terço da volta: com três, tudo é bloqueado; com um, há brecha. Duração da tinta: 7 s. Invisibilidade: 5 s, valor do Super Circuit.
+Oito virou Carrossel. Primeiro toque só arma o trio. Um casco armado cobre um terço da volta: com três, tudo é bloqueado; com um, há brecha. Duração da tinta: 7 s. Invisibilidade: 5 s, valor do Super Circuit.
 No Carrossel online, vale a peça que o jogador viu à frente, enviada pelo navegador dele.
 
 Conferido em 01/01/2027: `tests/unit/poderes.test.ts`, modo de testes e corrida online com dois navegadores no Chrome.

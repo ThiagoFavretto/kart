@@ -73,6 +73,7 @@ export class NetClient {
 export class OnlineRace {
   private snaps: Snapshot[] = [];
   private frame = 0;
+  private draws = 0;
   private offset: number | null = null;
   private itemLatch = false;
   private usesSeen = 0;
@@ -123,11 +124,19 @@ export class OnlineRace {
     }
   }
 
+  /** O servidor ainda espera alguém carregar a pista. */
+  get waiting(): boolean { return this.offset === null; }
+  /** Chamado a cada imagem: avisa quando a pista já está na tela. */
+  drawn(): void { if (++this.draws === 3) this.net.send({ t: 'ready' }); }
+
   /** Chamado antes de cada passo local. */
   before(): void {
     this.frame++;
     this.itemLatch ||= this.me.input.item;
     if (this.offset === null) return;
+    // Na contagem, o relógio daqui acompanha o do servidor: senão os outros largariam antes do JÁ.
+    const { world } = this, now = Math.min(-1, Math.round(this.frame + this.offset));
+    if (world.t < now) world.t = now;
     const t = this.frame + this.offset - DELAY;
     let b = this.snaps.findIndex((s) => s.t >= t);
     if (b < 0) b = this.snaps.length - 1;

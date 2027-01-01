@@ -48,7 +48,7 @@ describe('sorteio', () => {
   };
   it('na frente só vem item fraco, na proporção de F3', () => {
     const n = many({ distance: 0 });
-    for (const x of ['star', 'rocket', 'storm', 'gold', 'turbo3', 'wasp', 'bomb']) expect(n.has(x)).toBe(false);
+    for (const x of ['star', 'rocket', 'storm', 'gold', 'turbo3', 'blue', 'bomb']) expect(n.has(x)).toBe(false);
     expect(n.get('coin')! / n.get('disc')!).toBeCloseTo(70 / 50, 1);
   });
   it('longe do líder vem item forte', () => {
@@ -88,15 +88,15 @@ describe('itens', () => {
   });
   it('invencível depois do golpe', () => {
     const w = still(1), k = w.karts[0]!;
-    expect(w.hit(k, 'oil')).toBe(true);
+    expect(w.hit(k, 'banana')).toBe(true);
     expect(w.hit(k, 'disc')).toBe(false);
   });
   it('item segurado bloqueia o caçador por trás (F6)', () => {
     const w = still(2);
-    give(w, 0, 'oil');
+    give(w, 0, 'banana');
     w.karts[0]!.input.item = true;
     w.step();
-    expect(w.karts[0]!.held).toBe('oil');
+    expect(w.karts[0]!.held).toBe('banana');
     give(w, 1, 'hunter');
     press(w, 1);
     for (let i = 0; i < 120; i++) w.step();
@@ -144,7 +144,7 @@ describe('itens', () => {
     expect(a.fire).toBe(0);
     expect(w.events.filter((e) => e.type === 'throw')).toHaveLength(10);
   });
-  it('planta morde kart, óleo e moeda à frente, dá impulso e acaba', () => {
+  it('planta morde kart, banana e moeda à frente, dá impulso e acaba', () => {
     const w = still(2), [a, b] = [w.karts[1]!, w.karts[0]!];
     put(w, 1, 2940);
     give(w, 1, 'plant');
@@ -162,11 +162,11 @@ describe('itens', () => {
     w2.step();
     expect(k.coins).toBeGreaterThan(0);
   });
-  it('vespa chega ao líder; a onda a destrói', () => {
+  it('casco azul chega ao líder; a onda o destrói', () => {
     const run = (defend: boolean) => {
       const w = still(3);
       w.step();
-      give(w, 2, 'wasp');
+      give(w, 2, 'blue');
       press(w, 2);
       for (let i = 0; i < 400; i++) {
         const e = w.things[0];
@@ -177,6 +177,42 @@ describe('itens', () => {
     };
     expect(run(false)).toContain(0);
     expect(run(true)).not.toContain(0);
+  });
+  it('casco azul vai pelo chão no meio da pista e derruba quem está no caminho (F44)', () => {
+    const w = still(5);
+    // 0: líder; 1: no meio; 2: na beira; 3: lança; 4: atrás de quem lançou.
+    put(w, 0, 3000); put(w, 1, 1700); put(w, 2, 1900, 120); put(w, 3, 800); put(w, 4, 400);
+    w.step();
+    give(w, 3, 'blue');
+    press(w, 3);
+    const order: number[] = [];
+    for (let i = 0; i < 400 && !order.includes(0); i++) {
+      w.step();
+      for (const e of w.events) if (e.type === 'hit') order.push(e.kart);
+      w.events.length = 0;
+      const e = w.things.find((q) => q.kind === 'blue');
+      if (!e || e.bounces) continue;
+      expect(e.y - e.track.y).toBeLessThan(1);
+      if (e.age > 30 && Math.hypot(e.x - w.karts[0]!.x, e.z - w.karts[0]!.z) > 520) expect(Math.abs(e.track.d)).toBeLessThan(25);
+    }
+    expect(order).toEqual([1, 0]);
+  });
+  it('uma caixa por fileira, mesmo encostando em duas; a dupla dá dois (F45)', () => {
+    const take = (pick: (b: (typeof track.boxes)[number]) => boolean, d: (x: number) => number) => {
+      const w = still(1), k = w.karts[0]!, b = track.boxes.find(pick)!, row = track.boxes.filter((q) => q.s === b.s);
+      for (let a = -40; a <= 40; a += 4) { put(w, 0, b.s + a, d(b.d)); w.step(); }
+      return { n: k.slots.filter(Boolean).length, gone: row.filter((q) => w.boxes[track.boxes.indexOf(q)]! > 0).length, w, k };
+    };
+    const two = take((b) => !b.double && track.boxes.filter((q) => q.s === b.s).every((q) => !q.double), (x) => x + 26);
+    expect(two.n).toBe(1);
+    expect(two.gone).toBe(2);
+    expect(take((b) => !!b.double, (x) => x).n).toBe(2);
+    // Encostando na dupla e na vizinha, dos dois lados: dois, nunca três.
+    for (const side of [-26, 26]) expect(take((b) => !!b.double, (x) => x + side).w.karts[0]!.boxGot).toBe(2);
+    // Na fileira seguinte pega de novo.
+    const { w, k } = two, next = track.boxes.find((b) => b.s > k.prog + 300 && !b.double)!;
+    put(w, 0, next.s, next.d); w.step();
+    expect(k.slots.filter(Boolean)).toHaveLength(2);
   });
   it('apagão atinge só quem está à frente', () => {
     const w = still(3);

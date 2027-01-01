@@ -1,29 +1,29 @@
 export const ITEMS = [
-  'oil', 'disc', 'hunter', 'turbo', 'bomb', 'wasp', 'turbo3', 'star', 'rocket', 'storm', 'gold', 'wave', 'coin', 'fire', 'plant',
-  'oil3', 'disc3', 'hunter3', 'squid', 'ghost', 'boomerang', 'eight',
+  'banana', 'disc', 'hunter', 'turbo', 'bomb', 'blue', 'turbo3', 'star', 'rocket', 'storm', 'gold', 'wave', 'coin', 'fire', 'plant',
+  'banana3', 'disc3', 'hunter3', 'squid', 'ghost', 'boomerang', 'eight',
 ] as const;
 export type Item = (typeof ITEMS)[number];
 
 export const ITEM_LABEL: Record<Item, string> = {
-  oil: 'Óleo', disc: 'Casco verde', hunter: 'Casco vermelho', turbo: 'Turbo', bomb: 'Bomba', wasp: 'Vespa azul', turbo3: 'Turbo triplo',
+  banana: 'Casca de banana', disc: 'Casco verde', hunter: 'Casco vermelho', turbo: 'Turbo', bomb: 'Bomba', blue: 'Casco azul', turbo3: 'Turbo triplo',
   star: 'Prisma', rocket: 'Foguete', storm: 'Apagão', gold: 'Turbo dourado', wave: 'Onda', coin: 'Moeda',
   fire: 'Bola de fogo', plant: 'Planta carnívora',
-  oil3: 'Óleo triplo', disc3: 'Casco verde triplo', hunter3: 'Casco vermelho triplo', squid: 'Lula', ghost: 'Fantasma', boomerang: 'Bumerangue', eight: 'Carrossel',
+  banana3: 'Banana tripla', disc3: 'Casco verde triplo', hunter3: 'Casco vermelho triplo', squid: 'Lula', ghost: 'Fantasma', boomerang: 'Bumerangue', eight: 'Carrossel',
 };
 
 export const ITEM_HELP: Record<Item, string> = {
-  oil: 'fica na pista e faz rodar; segure como escudo',
+  banana: 'fica na pista e faz rodar; segure como escudo',
   disc: 'vai reto e ricocheteia nos muros; segure como escudo',
   hunter: 'persegue quem está logo à sua frente; segure como escudo',
   turbo: 'um impulso', turbo3: 'três turbos giram em volta; cada toque gasta um', gold: 'impulsos à vontade por alguns segundos',
   bomb: 'explode e atinge quem estiver perto',
-  wasp: 'persegue o primeiro colocado; só a Onda a destrói',
+  blue: 'corre pelo meio da pista até o primeiro e derruba quem estiver no caminho; só a Onda o destrói',
   star: 'invencível por alguns segundos', rocket: 'pilota sozinho em alta velocidade',
-  storm: 'atinge todos que estão à sua frente', wave: 'destrói o que estiver perto, até a Vespa azul',
+  storm: 'atinge todos que estão à sua frente', wave: 'destrói o que estiver perto, até o Casco azul',
   coin: 'duas moedas; cada moeda aumenta a velocidade máxima',
   fire: 'dez bolas em dez segundos; aperte várias vezes',
   plant: 'morde quem e o que estiver na frente, pega moedas e dá um impulso por mordida',
-  oil3: 'três poças giram em volta como escudo; cada toque solta uma',
+  banana3: 'três cascas giram em volta como escudo; cada toque solta uma',
   disc3: 'três cascos giram em volta como escudo; cada toque lança um',
   hunter3: 'três cascos giram em volta como escudo; cada toque lança um, que persegue',
   squid: 'suja de tinta a tela de quem está à sua frente e deixa a pista escorregadia para eles; um turbo limpa',
@@ -33,14 +33,14 @@ export const ITEM_HELP: Record<Item, string> = {
 };
 
 /** Itens que podem ficar atrás do kart como escudo. */
-export const HOLDABLE: ReadonlySet<Item> = new Set(['oil', 'disc', 'hunter', 'bomb']);
+export const HOLDABLE: ReadonlySet<Item> = new Set(['banana', 'disc', 'hunter', 'bomb']);
 /** Itens que giram em volta do kart depois do primeiro toque (F34 a F36, F40). A peça 0 começa à frente. */
 export const RING: Partial<Record<Item, readonly Item[]>> = {
-  oil3: ['oil', 'oil', 'oil'], disc3: ['disc', 'disc', 'disc'], hunter3: ['hunter', 'hunter', 'hunter'], turbo3: ['turbo', 'turbo', 'turbo'],
-  eight: ['coin', 'oil', 'disc', 'hunter', 'turbo', 'bomb', 'squid', 'star'],
+  banana3: ['banana', 'banana', 'banana'], disc3: ['disc', 'disc', 'disc'], hunter3: ['hunter', 'hunter', 'hunter'], turbo3: ['turbo', 'turbo', 'turbo'],
+  eight: ['coin', 'banana', 'disc', 'hunter', 'turbo', 'bomb', 'squid', 'star'],
 };
-/** Peças do anel que param óleo, cascos e fogo. */
-export const SHIELD: ReadonlySet<Item> = new Set(['oil', 'disc', 'hunter']);
+/** Peças do anel que param banana, cascos e fogo. */
+export const SHIELD: ReadonlySet<Item> = new Set(['banana', 'disc', 'hunter']);
 /** F38: o Fantasma não leva estes. */
 export const SAFE_FROM_GHOST: ReadonlySet<Item> = new Set(['eight', 'plant', 'rocket', 'ghost']);
 /** Usos de um item novo, um bit por peça: o anel precisa saber qual peça já saiu. */
@@ -48,7 +48,7 @@ export const full = (item: Item): number => (1 << (item === 'boomerang' ? 3 : RI
 export const count = (bits: number): number => { let n = 0; for (; bits; bits &= bits - 1) n++; return n; };
 
 /** F11: negados a quem está parado ou de ré. */
-const STRONG: ReadonlySet<Item> = new Set(['turbo3', 'star', 'rocket', 'storm', 'gold', 'wasp']);
+const STRONG: ReadonlySet<Item> = new Set(['turbo3', 'star', 'rocket', 'storm', 'gold', 'blue']);
 
 /**
  * F3: MK8, Grand Prix, pilotos humanos, chances em 200. Cada linha vale até a distância indicada.
@@ -72,7 +72,7 @@ export interface RollContext {
   idle: boolean;
   /** Item já guardado: duas moedas seguidas não saem (F13). */
   other: Item | null;
-  /** Vespa e Apagão ficam um tempo fora depois de usados. */
+  /** Casco azul e Apagão ficam um tempo fora depois de usados. */
   rareLocked: boolean;
   /** Já há uma planta em jogo: só uma por vez (F5). */
   plantOut: boolean;
@@ -90,7 +90,7 @@ export function rollItem(ctx: RollContext, random: () => number): Item {
     !(item === 'ghost' && ctx.ghostOut) &&
     !(item === 'eight' && ctx.bot) &&
     !(item === 'coin' && ctx.other === 'coin') &&
-    !(ctx.rareLocked && (item === 'wasp' || item === 'storm'));
+    !(ctx.rareLocked && (item === 'blue' || item === 'storm'));
   const weights = row[1].map((w, i) => (allowed(ITEMS[i]!) ? w : 0));
   let pick = random() * weights.reduce((a, b) => a + b, 0);
   for (let i = 0; i < weights.length; i++) {

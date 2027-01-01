@@ -47,6 +47,10 @@ export interface Kart {
   stop: number; safe: number; star: number; rocket: number; shrink: number; gold: number; fire: number; shots: number; plant: number; bite: number; ghost: number; ink: number; stall: number; respawn: number;
   /** Peça do anel que estava à frente no último toque; na corrida online, quem escolhe é o navegador do jogador. */
   pick: number;
+  /** `prog` ao pegar a última caixa. */
+  boxAt: number;
+  /** Poderes ganhos nessa fileira. */
+  boxGot: number;
   gasSince: number | null;
   place: number;
   finish: number | null;
@@ -78,7 +82,7 @@ export function createKart(id: number, name: string, driver: number, control: Co
     track: { ...noTrack(p.i), s: track.wrap(-back), d, y: p.y }, prog: -back,
     drift: 0, charge: 0, driftHeld: false, driftWanted: false, boost: 0, boostPower: 1, boostAccel: 0, trick: false, launched: false, glide: false, wet: false,
     draft: 0, offroad: false, coins: 0, slots: [null, null], held: null, itemHeld: false, uses: 0,
-    stop: 0, safe: 0, star: 0, rocket: 0, shrink: 0, gold: 0, fire: 0, shots: 0, plant: 0, bite: 0, ghost: 0, ink: 0, pick: -1, stall: 0, respawn: 0, gasSince: null,
+    stop: 0, safe: 0, star: 0, rocket: 0, shrink: 0, gold: 0, fire: 0, shots: 0, plant: 0, bite: 0, ghost: 0, ink: 0, pick: -1, boxAt: -Infinity, boxGot: 0, stall: 0, respawn: 0, gasSince: null,
     place: id + 1, finish: null, skill: 1, lane: 0, route: 0, itemWait: 0, stuck: 0,
   };
 }

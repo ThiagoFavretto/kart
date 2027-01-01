@@ -93,7 +93,7 @@ export class Hud {
       box.replaceChildren(...list.map((t) => {
         const el = document.createElement('div'), name = document.createElement('b'), icon = document.createElement('span');
         el.className = 'alert';
-        el.style.setProperty('--hue', t.kind === 'wasp' ? '#1f5fd6' : '#e5262b');
+        el.style.setProperty('--hue', t.kind === 'blue' ? '#1f5fd6' : '#e5262b');
         name.textContent = `${ITEM_LABEL[t.kind]} atrás!`;
         icon.innerHTML = ICONS[t.kind];
         el.append(icon, name);
@@ -142,7 +142,7 @@ export class Hud {
     const [fx, fy] = this.at(s.x, s.z);
     c.fillRect(fx - 3, fy - 10, 6, 20);
     for (const k of world.karts) if (k !== me) spot(k.x, k.z, 8, hex(DRIVERS[k.driver]!.color), '#14233f');
-    for (const e of world.things) if (e.kind === 'wasp' || (e.kind === 'hunter' && e.target === me.id)) spot(e.x, e.z, 9, e.kind === 'wasp' ? '#2f7bff' : '#e5262b', '#fff');
+    for (const e of world.things) if (e.kind === 'blue' || (e.kind === 'hunter' && e.target === me.id)) spot(e.x, e.z, 9, e.kind === 'blue' ? '#2f7bff' : '#e5262b', '#fff');
     spot(me.x, me.z, 12, hex(DRIVERS[me.driver]!.color), '#ff7a1a');
   }
 }

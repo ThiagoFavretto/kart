@@ -113,7 +113,7 @@ export function plantModel(): { root: THREE.Group; head: THREE.Group; upper: THR
   return { root, head, upper, lower };
 }
 
-const THING: Record<ThingKind, string> = { oil: 'i_oleo', disc: 'i_verde', hunter: 'i_vermelho', bomb: 'i_bomba', wasp: 'i_vespa', fire: 'i_fogo', boomerang: 'i_bumerangue' };
+const THING: Record<ThingKind, string> = { banana: 'i_banana', disc: 'i_verde', hunter: 'i_vermelho', bomb: 'i_bomba', blue: 'i_azul', fire: 'i_fogo', boomerang: 'i_bumerangue' };
 /** Peças que giram em volta do kart ou aparecem na mão. */
 const PIECE: Partial<Record<Item, string>> = { ...THING, turbo: 'i_turbo', gold: 'i_ouro', coin: 'i_moeda', star: 'i_prisma', squid: 'i_lula', ghost: 'i_fantasma', storm: 'i_apagao', wave: 'i_onda', rocket: 'i_foguete' };
 export function itemModel(item: Item): THREE.Mesh { return peca(`${PIECE[item]!}.tudo`); }
@@ -121,7 +121,6 @@ export function itemModel(item: Item): THREE.Mesh { return peca(`${PIECE[item]!}
 export function handModel(item: Item): THREE.Group {
   const g = new THREE.Group(), dentro = new THREE.Group(), anel = RING[item];
   if (item === 'plant') dentro.add(plantModel().root);
-  else if (item === 'wasp') dentro.add(thingModel('wasp'));
   else if (item === 'eight') anel!.forEach((p, i) => { const m = itemModel(p), a = (i * Math.PI) / 4; m.position.set(Math.sin(a) * 1.3, 0, Math.cos(a) * 1.3); m.scale.setScalar(0.75); dentro.add(m); });
   else dentro.add(itemModel(anel?.[0] ?? item));
   const caixa = new THREE.Box3().setFromObject(dentro), e = caixa.getBoundingSphere(new THREE.Sphere()), s = (item === 'eight' ? 0.44 : 0.36) / e.radius;
@@ -134,21 +133,7 @@ export function handModel(item: Item): THREE.Group {
 export function thingModel(kind: ThingKind): THREE.Group {
   const g = new THREE.Group();
   g.add(peca(`${THING[kind]}.tudo`));
-  if (kind === 'oil') g.scale.setScalar(1.15);
-  if (kind === 'wasp') {
-    g.children[0]!.position.y = 0.35;
-    const asas = [1, -1].map((s) => {
-      const pivo = new THREE.Group(), a = peca('i_vespa.asa', ASA);
-      a.castShadow = false;
-      if (s < 0) a.rotation.y = Math.PI;
-      pivo.position.set(s * 0.1, 1.15, 0.1);
-      pivo.add(a);
-      g.add(pivo);
-      return pivo;
-    });
-    g.userData.bate = (t: number) => asas.forEach((a, i) => { a.rotation.z = (i ? -1 : 1) * (0.35 + Math.sin(t * 70) * 0.5); });
-  }
+  if (kind === 'banana') g.scale.setScalar(1.15);
+  if (kind === 'blue') g.scale.setScalar(1.3);
   return g;
 }
-const ASA = pintura();
-Object.assign(ASA, { transparent: true, opacity: 0.72, side: THREE.DoubleSide, depthWrite: false });

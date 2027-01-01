@@ -94,6 +94,23 @@ function fantasma(): Peca[] {
     peca(0xe5262b, toro([-0.14, 0.78, -0.455], 'y', 0.08, 0.024), { rug: 0.5, h: 0.011 }),
   ];
 }
+/** Casca aberta no chão: quatro tiras que descem do cabo, creme por dentro. */
+function banana(): Peca[] {
+  const tira = (r: number) => gira(roda(4, 'y', tubo([[0, 0.55, 0.02], [0, 0.52, 0.2], [0, 0.3, 0.46], [0, 0.14, 0.72], [0, 0.24, 0.98]], [0.1, 0.16, 0.19, 0.14, 0.03].map((x) => x * r))), [0, 0.35, 0]);
+  return [
+    peca((x, y, z) => mistura(0xffd92e, 0xf0a400, Math.hypot(x, z) * 1.1 - 0.5), tira(1), { rug: 0.35, h: 0.022 }),
+    peca(0xfff6d2, inter(0.02, move(tira(0.97), [0, -0.055, 0]), plano([0, -1, 0], -0.01)), { rug: 0.7, h: 0.022 }),
+    peca((_x, y) => mistura(0xe0b400, 0x5b3a1a, (y - 0.66) * 9), tubo([[0, 0.5, 0], [0.01, 0.66, 0], [0.05, 0.84, 0.02]], [0.1, 0.07, 0.075]), { rug: 0.5, h: 0.014 }),
+  ];
+}
+/** Chifre na frente e lâminas nos lados do casco azul: abre caminho. Desenho próprio. */
+function ariete(): Peca[] {
+  const C = 0xffb627;
+  return [
+    peca((_x, _y, z) => mistura(C, 0xfff1cf, (z - 0.6) * 1.6), tubo([[0, 0.42, 0.42], [0, 0.5, 0.72], [0, 0.72, 1.02]], [0.19, 0.13, 0.012]), { rug: 0.25, met: 0.3, h: 0.016 }),
+    peca((x) => mistura(C, 0xfff1cf, (Math.abs(x) - 0.6) * 1.8), espelha(une(0.02, tubo([[0.42, 0.42, 0.18], [0.68, 0.5, 0.1], [0.92, 0.68, -0.14]], [0.13, 0.09, 0.01]), tubo([[0.4, 0.42, -0.24], [0.6, 0.5, -0.36], [0.78, 0.66, -0.62]], [0.12, 0.08, 0.01]))), { rug: 0.25, met: 0.3, h: 0.016 }),
+  ];
+}
 function bumerangue(): Peca[] {
   const braco = move(escala(tubo([[-0.66, 0, -0.34], [-0.34, 0, 0.12], [0, 0, 0.34], [0.34, 0, 0.12], [0.66, 0, -0.34]], [0.1, 0.15, 0.17, 0.15, 0.1]), [1, 0.5, 1]), [0, 0.45, 0]);
   return [
@@ -107,20 +124,12 @@ function bumerangue(): Peca[] {
 /** Estrela de quatro pontas deitada. */
 const estrelaY: F = (x, y, z) => estrela4([0, 0, 0], 0.15, 0.05, 0.03)(x, z, y);
 export const itens = (): Record<string, Modelo> => {
-  const abd = une(0.06, elips([0, 0.55, 0.28], [0.3, 0.3, 0.28]), elips([0, 0.5, -0.15], [0.36, 0.35, 0.4]), elips([0, 0.44, -0.52], [0.22, 0.22, 0.26]));
-  const cabV = elips([0, 0.62, 0.62], [0.28, 0.26, 0.24]);
-  const poca = une(0.16, ...([[0, 0, 0.5], [0.42, 0.25, 0.3], [-0.45, 0.16, 0.34], [0.12, -0.45, 0.3], [-0.3, -0.38, 0.22], [0.55, -0.2, 0.16]] as const).map(([x, z, r]) => elips([x, 0.03, z], [r, 0.075, r])));
   const bomba = esfera([0, 0.56, 0], 0.5);
   const fog = elips([0, 0.75, 0], [0.55, 0.55, 1.35]);
   return {
     i_verde: { tudo: casco(0x2fb84a, 0x14702c, false) },
     i_vermelho: { tudo: casco(0xea2a30, 0x8f0f1c, true) },
-    i_oleo: { tudo: [
-      peca((x, _y, z) => mistura(0x17102a, 0x5b2a8c, Math.sin(x * 5 + z * 4) * 0.5 + 0.35), inter(0.02, poca, plano([0, -1, 0], -0.012)), { rug: 0.05, met: 0.35, h: 0.022 }),
-      peca(0x7c3fc4, une(0, esfera([0.3, 0.09, 0.3], 0.09), esfera([-0.35, 0.08, -0.05], 0.07), esfera([0.1, 0.08, -0.4], 0.06)), { rug: 0.05, h: 0.014 }),
-      peca(0xffb627, gira(une(0.02, cil([0, 0.27, 0], 'z', 0.26, 0.2, 0.03), toro([0, 0.27, 0.14], 'z', 0.2, 0.02), toro([0, 0.27, -0.14], 'z', 0.2, 0.02)), [0.12, 0.7, 0], [0, 0.2, 0]), { rug: 0.3, met: 0.3, h: 0.016 }),
-      peca(0x2b2022, gira(cil([0, 0.27, 0.25], 'z', 0.025, 0.14, 0.01), [0.12, 0.7, 0], [0, 0.2, 0]), { rug: 0.2, h: 0.014 }),
-    ] },
+    i_banana: { tudo: banana() },
     i_bomba: { tudo: [
       peca(0x23252f, bomba, { rug: 0.18, met: 0.25, h: 0.024 }),
       faixa((x, _y, z) => (Math.floor((Math.atan2(x, z) / Math.PI) * 8 + 16) % 2 ? 0xff7a1a : 0xff7a1a), bomba, (_x, y) => Math.abs(y - 0.5) - 0.075, { rug: 0.35, h: 0.02 }, 0.018),
@@ -129,17 +138,7 @@ export const itens = (): Record<string, Modelo> => {
       peca(0xe8d3a1, tubo([[0, 1.1, 0], [0.02, 1.26, 0], [0.13, 1.36, 0.02], [0.24, 1.34, 0.02]], 0.032), { rug: 0.9, h: 0.013 }),
       peca(0xffc61a, une(0.02, esfera([0.27, 1.34, 0.02], 0.055), ...[0, 1, 2, 3, 4].map((i) => cap([0.27, 1.34, 0.02], [0.27 + Math.cos(i * 1.257) * 0.13, 1.34 + Math.sin(i * 1.257) * 0.13, 0.02], 0.035, 0.004))), { luz: 1, h: 0.012 }),
     ] },
-    i_vespa: { tudo: [
-      peca((_x, y) => mistura(0x1744b8, 0x3f8bff, (y - 0.25) * 2.2), abd, { rug: 0.3, h: 0.02 }),
-      faixa(0xfff1cf, abd, (_x, _y, z) => Math.min(Math.abs(z + 0.02) - 0.055, Math.abs(z + 0.27) - 0.05, Math.abs(z + 0.5) - 0.045), { rug: 0.35, h: 0.016 }, 0.012),
-      peca(0x3f8bff, cabV, { rug: 0.3, h: 0.018 }),
-      peca(0x14183a, tubo([[0, 0.42, -0.7], [0, 0.38, -0.88], [0, 0.42, -1.12]], [0.1, 0.065, 0.006]), { rug: 0.15, met: 0.4, h: 0.014 }),
-      peca(0xffffff, espelha(elips([0.13, 0.67, 0.78], [0.1, 0.12, 0.08])), { rug: 0.1, h: 0.013 }),
-      peca(0xe5262b, espelha(elips([0.115, 0.665, 0.835], [0.048, 0.065, 0.04])), { rug: 0.1, luz: 0.3, h: 0.01 }),
-      peca(0x14183a, espelha(tubo([[0.03, 0.75, 0.85], [0.13, 0.81, 0.83], [0.26, 0.87, 0.74]], [0.022, 0.034, 0.012])), { h: 0.012 }),
-      peca(0x14183a, espelha(une(0.02, tubo([[0.09, 0.84, 0.62], [0.16, 1.04, 0.7], [0.24, 1.1, 0.84]], 0.02), esfera([0.25, 1.1, 0.86], 0.05))), { h: 0.013 }),
-      peca(0xffd23f, move(une(0.06, roda(11, 'z', cap([0, 0.24, 0.42], [0, 0.35, 0.36], 0.06, 0.012)), toro([0, 0, 0.42], 'z', 0.22, 0.075)), [0, 0.57, 0]), { rug: 0.9, h: 0.018 }),
-    ], asa: [peca(0xd9f4ff, inter(0.01, une(0.05, elips([0.48, 0, 0.05], [0.48, 0.3, 0.24]), elips([0.3, 0, -0.22], [0.32, 0.3, 0.17])), (_x, y) => Math.abs(y) - 0.014), { rug: 0.12, luz: 0.15, h: 0.016 })] },
+    i_azul: { tudo: [...casco(0x2f7bff, 0x123a9e, false), ...ariete()] },
     i_fogo: { tudo: [
       peca((x, y, z) => mistura(0xffe45c, 0xff9a12, Math.hypot(x, y - 0.5, z) * 2.2 - 0.1), esfera([0, 0.5, 0.05], 0.3), { luz: 1, h: 0.022 }),
       peca((_x, _y, z) => mistura(0xff8f12, 0xe82a04, (0.1 - z) * 1.3), une(0.08, toro([0, 0.5, -0.03], 'z', 0.27, 0.075), ...[0, 1, 2, 3, 4, 5].map((i) => { const a = (i * Math.PI) / 3, s = Math.sin(a), c = Math.cos(a), l = i % 2 ? 0.75 : 1.02; return tubo([[s * 0.26, 0.5 + c * 0.26, -0.03], [s * 0.27, 0.5 + c * 0.27, -0.35], [s * 0.1, 0.5 + c * 0.1, -l]], [0.12, 0.1, 0.006]); })), { luz: 0.85, h: 0.02 }),

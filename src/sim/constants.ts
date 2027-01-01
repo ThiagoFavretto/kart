@@ -47,9 +47,13 @@ export const DRAFT = { near: 45, far: 170, width: 26, charge: 70, frames: 50, po
  * Projéteis, em unidades por quadro. Nenhuma fonte publica estes valores; a faixa vem de F27 e F28: em 200cc, cerca de
  * 1,5 vez o 150cc (uns 12), só se escapa do casco travado no alvo com impulso. Logo, travado passa de 12 e livre é mais rápido.
  */
-export const SHOT = { disc: 15, hunter: 15, hunterLocked: 13, wasp: 24, waspLocked: 15, fire: 14.5, lock: 420, boomerang: 16 };
+export const SHOT = { disc: 15, hunter: 15, hunterLocked: 13, blue: 24, blueLocked: 15, fire: 14.5, lock: 420, boomerang: 16 };
+/** Casco azul: distância em que derruba quem está no caminho, altura e subida por quadro no golpe final. Decisão nossa. */
+export const BLUE = { touch: 42, top: 70, rise: 5 };
 /** Bumerangue: quadros de ida e folga sobre a velocidade do dono na volta. Decisão nossa. */
 export const BOOMERANG = { out: 42, extra: 7, life: 420 };
+/** Distância a andar depois de uma caixa para poder pegar outra; separa uma fileira da seguinte. Decisão nossa. */
+export const BOX_ROW = 200;
 /** Itens em volta do kart: raio, giro por quadro, ângulo que cada peça cobre e distância de toque. Decisão nossa. */
 export const RING = { radius: 42, spin: 0.062, cover: 1.06, reach: 56, touch: 30 };
 export const FIRE_FRAMES = 10 * FPS; // F25, valor do Mario Kart 7
@@ -89,10 +93,10 @@ export const GLIDE = { jump: 5.2, sink: -1.75, fall: 0.07, grip: 0.9 };
 /** Debaixo d'água (F41): velocidade, curva, aderência, gravidade e queda máxima. Números: decisão nossa. */
 export const WATER = { speed: 0.94, turn: 0.88, grip: 0.84, gravity: 0.07, sink: -2.4 };
 
-export type HitKind = 'disc' | 'oil' | 'blast' | 'storm' | 'wave' | 'star' | 'rocket' | 'fire' | 'plant';
+export type HitKind = 'disc' | 'banana' | 'blast' | 'storm' | 'wave' | 'star' | 'rocket' | 'fire' | 'plant';
 /** F1: quadros parado e, depois, invencível. */
 export const HIT: Record<HitKind, readonly [stop: number, safe: number]> = {
-  disc: [90, 91], oil: [90, 90], blast: [90, 90], storm: [60, 90], wave: [65, 56], star: [60, 60], rocket: [63, 56],
+  disc: [90, 91], banana: [90, 90], blast: [90, 90], storm: [60, 90], wave: [65, 56], star: [60, 60], rocket: [63, 56],
   fire: [63, 56], plant: [60, 60],
 };
 

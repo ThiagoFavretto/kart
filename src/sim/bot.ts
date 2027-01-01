@@ -85,7 +85,7 @@ function lane(k: Kart, world: World, ahead: number): number {
     }
   }
   for (const e of world.things) {
-    if (e.kind !== 'oil' && e.kind !== 'bomb') continue;
+    if (e.kind !== 'banana' && e.kind !== 'bomb') continue;
     const a = track.delta(k.track.s, e.track.s);
     if (e.track.b === k.track.b && a > 0 && a < 420 && Math.abs(e.track.d - d) < 48) d = e.track.d + (e.track.d > 0 ? -60 : 60);
   }

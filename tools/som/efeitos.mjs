@@ -17,8 +17,8 @@ try {
       'contagem': (s) => s.beep(), 'já': ev('go'), 'volta': (s) => s.lap(false), 'última volta': (s) => s.lap(true), 'pulo': ev('hop'), 'faísca 1': ev('charge', 1), 'faísca 3': ev('charge', 3),
       'turbo 1': ev('boost', 1), 'turbo 3': ev('boost', 3), 'placa': ev('pad'), 'manobra': ev('trick'), 'moeda': ev('coin'), 'caixa': ev('box'), 'mordida': ev('bite'), 'estrela': ev('use', 0, 'star'),
       'onda': ev('use', 0, 'wave'), 'fogo': ev('use', 0, 'fire'), 'raio': ev('use', 0, 'storm'), 'foguete': ev('use', 0, 'rocket'), 'lula': ev('use', 0, 'squid'), 'tinta': ev('ink'), 'fantasma': ev('steal'), 'armar trio': ev('deploy'),
-      'casco': ev('throw', 0, 'disc'), 'óleo': ev('throw', 0, 'oil'), 'bumerangue': ev('throw', 0, 'boomerang'), 'bomba': ev('throw', 0, 'bomb'), 'pouso': ev('land'), 'golpe': ev('hit'), 'bloqueio': ev('block'), 'batida': ev('bump'),
-      'queda': ev('fall'), 'afogou': ev('stall'), 'explosão': ev('explode'), 'chegada': ev('finish'), 'alarme vermelho': (s) => s.alarm('hunter', 1), 'alarme azul': (s) => s.alarm('wasp', 1),
+      'casco': ev('throw', 0, 'disc'), 'banana': ev('throw', 0, 'banana'), 'bumerangue': ev('throw', 0, 'boomerang'), 'bomba': ev('throw', 0, 'bomb'), 'pouso': ev('land'), 'golpe': ev('hit'), 'bloqueio': ev('block'), 'batida': ev('bump'),
+      'queda': ev('fall'), 'afogou': ev('stall'), 'explosão': ev('explode'), 'chegada': ev('finish'), 'alarme vermelho': (s) => s.alarm('hunter', 1), 'alarme azul': (s) => s.alarm('blue', 1),
     };
     for (let i = 0; i < 6; i++) for (const l of ['lanca', 'acerta', 'apanha', 'turbo', 'manobra', 'passa', 'vence']) list[`voz ${i} ${l}`] = (s) => s.rec?.play(`voz${i}.${l}`, s.bus.vozes, 0.9);
     const R = 32000;

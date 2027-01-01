@@ -16,12 +16,16 @@ const SHARED: ReadonlySet<EventType> = new Set(['hit', 'block', 'coin', 'box', '
 const tracks = TRACKS.map((t) => new Track(t));
 /** Maior salto aceito entre dois estados; cobre a volta à pista depois de cair. */
 const MAX_JUMP = 3000;
+/** Passos que a contagem espera quem ainda carrega a pista: 15 s. Decisão nossa. */
+const PATIENCE = 900;
 
 export class Room {
   readonly code: string;
   players: Player[] = [];
   world: World | null = null;
   private seats: Seat[] = [];
+  private loading = new Set<Player>();
+  private patience = 0;
 
   constructor(code: string) { this.code = code; }
 
@@ -37,6 +41,7 @@ export class Room {
 
   leave(p: Player): void {
     this.players = this.players.filter((o) => o !== p);
+    this.loading.delete(p);
     const seat = this.seats.find((s) => s.player === p);
     if (seat) {
       // O computador assume o kart.
@@ -54,17 +59,22 @@ export class Room {
     for (const p of this.players) p.send({ t: 'lobby', code: this.code, you: p.id, players, racing: this.racing });
   }
 
-  start(by: Player, level: number, seed: number, track = 0): void {
+  ready(p: Player): void { this.loading.delete(p); }
+
+  /** `bots`: quantos o computador dirige, até completar a grade. */
+  start(by: Player, level: number, seed: number, track = 0, bots = MAX_KARTS): void {
     if (this.racing || this.players[0] !== by) return;
     const humans: RaceEntry[] = this.players.map((p) => ({ name: p.name, driver: p.driver, player: p.id }));
-    const bots: RaceEntry[] = Array.from({ length: MAX_KARTS - humans.length }, (_, i) => {
+    const rivals: RaceEntry[] = Array.from({ length: Math.min(bots, MAX_KARTS - humans.length) }, (_, i) => {
       const driver = (i + seed) % DRIVERS.length;
       return { name: DRIVERS[driver]!.name, driver, player: null };
     });
     // Computador larga na frente, como em uma primeira corrida.
-    const entries = [...bots, ...humans];
+    const entries = [...rivals, ...humans];
     this.world = new World(tracks[track]!, entries.map((e) => ({ name: e.name, driver: e.driver, control: e.player === null ? 'bot' : 'remote' })), seed, { level });
-    this.seats = this.players.map((player, i) => ({ player, kart: this.world!.karts[bots.length + i]!, itemQueue: [] }));
+    this.seats = this.players.map((player, i) => ({ player, kart: this.world!.karts[rivals.length + i]!, itemQueue: [] }));
+    this.loading = new Set(this.players);
+    this.patience = PATIENCE;
     for (const s of this.seats) s.player.send({ t: 'start', entries, you: s.kart.id, seed, track });
   }
 
@@ -91,6 +101,8 @@ export class Room {
   step(): void {
     const w = this.world;
     if (!w) return;
+    // A contagem só começa com a pista na tela de todos.
+    if (this.loading.size && this.patience-- > 0) return;
     for (const s of this.seats) if (s.itemQueue.length) s.kart.input.item = s.itemQueue.shift()!;
     w.step();
     const list = w.events.filter((e) => SHARED.has(e.type));

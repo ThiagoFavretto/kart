@@ -29,11 +29,11 @@ Nomes próprios; função equivalente à do MK8.
 | Nosso item | Função | Coluna em F3 |
 |---|---|---|
 | Moeda | +2 moedas | moeda |
-| Óleo | fica na pista; serve de escudo atrás | banana |
+| Casca de banana | fica na pista; serve de escudo atrás | banana |
 | Casco verde | reto, ricocheteia; serve de escudo | casco verde |
 | Casco vermelho | segue o kart à frente | casco vermelho |
 | Turbo, Turbo triplo, Turbo dourado | impulso | cogumelos |
-| Óleo, Casco verde e Casco vermelho triplos | giram em volta, protegem, saem um por toque | F33, F34, F36 |
+| Banana, Casco verde e Casco vermelho triplos | giram em volta, protegem, saem um por toque | F33, F34, F36 |
 | Lula | tinta na tela e direção escorregadia de quem está à frente | F37 |
 | Fantasma | rouba um item e deixa invisível | F38 |
 | Bumerangue | três lançamentos, ida e volta | F39 |
@@ -42,14 +42,15 @@ Nomes próprios; função equivalente à do MK8.
 | Prisma | 7,54 s invencível (F10) | estrela |
 | Foguete | piloto automático | bullet bill |
 | Apagão | atinge todos à frente | raio |
-| Vespa azul | caça o líder | casco espinhoso |
+| Casco azul | corre pelo chão no meio da pista, derruba quem estiver no caminho e explode no líder (F44) | casco espinhoso |
 | Bola de fogo | dez tiros em dez segundos (F25) | flor de fogo |
 | Planta carnívora | morde à frente, come itens e moedas, impulso de mini-turbo por mordida (F26, F1); uma por vez em jogo (F5) | planta piranha |
-| Onda | destrói o que está perto, inclusive a Vespa (F6) | super horn |
+| Onda | destrói o que está perto, inclusive o Casco azul (F6) | super horn |
 
-- **Velocidade dos projéteis:** casco verde 15 por quadro; vermelho 15 e, a menos de 420 do alvo, 13; Vespa 24 e 15; bola de fogo 14,5. O kart vai a cerca de 8, ou 10,8 com turbo. Decisão nossa dentro da faixa que F27 e F28 permitem: 200cc fica perto de 12, e só com impulso se escapa do casco travado.
+- **Velocidade dos projéteis:** casco verde 15 por quadro; vermelho 15 e, a menos de 420 do alvo, 13; azul 24 e 15; bola de fogo 14,5. O kart vai a cerca de 8, ou 10,8 com turbo. Decisão nossa dentro da faixa que F27 e F28 permitem: 200cc fica perto de 12, e só com impulso se escapa do casco travado.
 - **Aviso de perseguição (pedido do Thiago):** ícone embaixo da tela do lado por onde vem, cresce e pulsa mais rápido ao chegar perto, com alarme próprio para cada tipo e ponto no mapa. Desenho e tempos: decisão nossa.
 - Sorteio pela distância até o líder, com a tabela de F3. Ela é do MK8 de Wii U; a do Deluxe não foi encontrada. O Fantasma não está nela: chance dele, decisão nossa.
+- Uma caixa por fileira: a segunda some e não dá nada; só a dupla, de dois cubos empilhados, dá dois (F45).
 - Dois itens por piloto; só o primeiro é usado (F4, F9).
 - Parado ou de ré não recebe item forte (F11).
 - Atingido: perde 3 moedas (F8), fica parado e depois invencível pelos quadros de F1. Isso também responde à queixa de golpes em sequência (F12).
