@@ -71,9 +71,19 @@ Nomes próprios; função equivalente à do MK8.
 | Frear, ré | S ou ↓ | B | B |
 | Direção | A/D ou ←/→ | analógico esquerdo | analógico esquerdo |
 | Pular, derrapar, manobra | Espaço | RB ou RT | R ou ZR |
-| Item (segurar = escudo) | E | LB ou LT | L ou ZL |
+| Item (segurar = escudo) | Enter ou E | LB ou LT | L ou ZL |
 | Olhar para trás | Q | X | X |
 | Pausa | Esc | Start | + |
+
+Tudo menos a pausa se troca em Controles, no menu e na pausa (spec 18).
+
+## Perigos da pista
+Sobem, descem, giram e caem em ritmo fixo, igual para todos (F47 a F51). Tempos e medidas em `src/sim/perigos.ts` são decisão nossa (spec 15).
+| Perigo | Golpe | Como escapar |
+|---|---|---|
+| Prensa, pedra que rola | esmaga: 1,5 s parado, perde moedas | passar quando sobe, ou pelo lado |
+| Gêiser, barra de fogo, chuva de lava | queima como a bola de fogo | esperar, desviar; a barra também se pula |
+| Laje que salta | nenhum: lança para o alto | estar em cima rende manobra; levantada, é parede |
 
 ## Fora da primeira versão
 Antigravidade, motos, modo batalha, 50/100/200cc, pena (só existe no modo batalha).

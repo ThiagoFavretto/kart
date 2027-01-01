@@ -137,6 +137,12 @@ export class OnlineRace {
     // Na contagem, o relógio daqui acompanha o do servidor: senão os outros largariam antes do JÁ.
     const { world } = this, now = Math.min(-1, Math.round(this.frame + this.offset));
     if (world.t < now) world.t = now;
+    // Depois, um quadro por vez: os perigos da pista precisam estar na mesma posição para todos.
+    else if (world.t > 0) {
+      const late = this.frame + this.offset - world.t;
+      if (Math.abs(late) > 90) world.t = Math.max(1, Math.round(world.t + late));
+      else if (Math.abs(late) > 2) world.t += Math.sign(late);
+    }
     const t = this.frame + this.offset - DELAY;
     let b = this.snaps.findIndex((s) => s.t >= t);
     if (b < 0) b = this.snaps.length - 1;
@@ -155,7 +161,7 @@ export class OnlineRace {
 
   after(): void {
     if (this.frame % SNAPSHOT_EVERY) return;
-    this.net.sendState(encodeState(this.me, this.itemLatch));
+    this.net.sendState(encodeState(this.me, this.itemLatch, this.world.t));
     this.itemLatch = false;
   }
 

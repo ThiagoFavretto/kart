@@ -8,11 +8,11 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 export const CEU = { alto: 0x1f74dd, meio: 0x6cc0f7, baixo: 0xd9f1ff, chao: 0x6f9a45, sol: new THREE.Vector3(0.5, 0.72, 0.42).normalize() };
 
 /** Estúdio ao ar livre: céu em degradê, sol e nuvens claras que aparecem como reflexo na pintura e no cromo. */
-export function ambiente(r: THREE.WebGLRenderer): THREE.Texture {
+export function ambiente(r: THREE.WebGLRenderer, cor: { alto: number; meio: number; baixo: number; chao: number } = CEU): THREE.Texture {
   const cena = new THREE.Scene();
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false,
-    uniforms: { a: { value: new THREE.Color(CEU.alto) }, b: { value: new THREE.Color(CEU.meio) }, c: { value: new THREE.Color(CEU.baixo) }, d: { value: new THREE.Color(CEU.chao) }, s: { value: CEU.sol } },
+    uniforms: { a: { value: new THREE.Color(cor.alto) }, b: { value: new THREE.Color(cor.meio) }, c: { value: new THREE.Color(cor.baixo) }, d: { value: new THREE.Color(cor.chao) }, s: { value: CEU.sol } },
     vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: `varying vec3 p; uniform vec3 a, b, c, d, s;
       void main(){ vec3 n = normalize(p); float h = n.y;

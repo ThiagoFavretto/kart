@@ -1,5 +1,6 @@
 import { type Kart, statsOf, turboStage } from './kart.ts';
 import { HOLDABLE, RING } from './items.ts';
+import { bodies, type Hazard } from './perigos.ts';
 import { type Track, wrapAngle } from './track.ts';
 import type { World } from './world.ts';
 
@@ -19,7 +20,12 @@ export function driveBot(k: Kart, world: World): void {
   const look = 150 + Math.abs(k.speed) * 22;
   const b = route(k, world);
   const ahead = bend(track, k.track.s, 750, b);
-  const target = track.ahead(k.track.s, look, lane(k, world, ahead), b);
+  let d = lane(k, world, ahead);
+  if (track.hazards.length) {
+    const safe = dodge(k, world, d);
+    if (safe === null) { inp.gas = k.speed < 2.5; inp.brake = k.speed > 3.5; } else d = safe;
+  }
+  const target = track.ahead(k.track.s, look, d, b);
   const want = wrapAngle(Math.atan2(target.x - k.x, target.z - k.z) - k.dir);
 
   if (k.drift) {
@@ -35,10 +41,12 @@ export function driveBot(k: Kart, world: World): void {
     inp.drift = k.launched ? !k.driftHeld && (k.id + world.lapSeed) % 3 !== 0 : start || (inp.drift && !k.grounded && !k.launched);
   }
 
-  if (k.speed < 1 && k.stop <= 0 && k.respawn <= 0 && k.stall <= 0) k.stuck++;
+  if (k.stuck < 0) k.stuck++;
+  else if (k.speed < 1 && k.stop <= 0 && k.respawn <= 0 && k.stall <= 0) k.stuck++;
   else k.stuck = 0;
   if (k.stuck > 60) { inp.gas = false; inp.brake = true; inp.steer = -inp.steer; }
-  if (k.stuck > 130) k.stuck = 0;
+  // Depois da ré, tempo para embalar de novo; sem ele, daria ré para sempre.
+  if (k.stuck > 130) k.stuck = -110;
 
   items(k, world);
 }
@@ -90,6 +98,35 @@ function lane(k: Kart, world: World, ahead: number): number {
     if (e.track.b === k.track.b && a > 0 && a < 420 && Math.abs(e.track.d - d) < 48) d = e.track.d + (e.track.d > 0 ? -60 : 60);
   }
   return Math.max(-room, Math.min(room, d));
+}
+
+/** Lugar livre mais perto do desejado, prevendo onde cada perigo estará quando o kart chegar. Sem lugar, null: é hora de frear. */
+function dodge(k: Kart, world: World, want: number): number | null {
+  const { track, t } = world, speed = Math.max(4, k.speed), { s, b } = k.track, room = k.track.w / 2 - 24;
+  const near: Hazard[] = track.hazards.filter((h) => {
+    if ((h.b ?? 0) !== b) return false;
+    const a = track.delta(s, h.s), lo = a + Math.min(0, h.span), hi = a + Math.max(0, h.span);
+    // Todo piloto se distrai de vez em quando; os mais fortes, menos.
+    return hi > -60 && lo < 620 && (k.speed < 5 || (k.id * 7 + h.id * 5 + Math.floor(k.prog / track.length) * 3) % (k.skill > 0.97 ? 17 : 9) !== 0);
+  });
+  if (!near.length || k.star > 30 || k.rocket > 0 || k.ghost > 30) return want;
+  const hot: { d: number; r: number }[] = [];
+  let inside = false;
+  for (let u = 0; u <= 75; u += 5) {
+    const run = s + speed * u;
+    for (const h of near) for (const o of bodies(h, t + u)) {
+      if ((o.hit || o.solid) && Math.abs(track.delta(run, o.s)) < o.rs + 30 && !(k.y - k.track.y > o.top)) { hot.push({ d: o.d, r: o.rd + 32 }); inside ||= u < 15; }
+    }
+  }
+  if (!hot.length) return want;
+  let best: number | null = null, cost = Infinity;
+  for (let d = -room; d <= room; d += 15) {
+    if (hot.some((o) => Math.abs(o.d - d) < o.r)) continue;
+    const c = Math.abs(d - want) * 0.5 + Math.abs(d - k.track.d);
+    if (c < cost) { cost = c; best = d; }
+  }
+  // Já no meio do perigo, frear só piora.
+  return best ?? (inside ? want : null);
 }
 
 function items(k: Kart, world: World): void {

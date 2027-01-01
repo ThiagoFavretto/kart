@@ -93,11 +93,13 @@ export const GLIDE = { jump: 5.2, sink: -1.75, fall: 0.07, grip: 0.9 };
 /** Debaixo d'água (F41): velocidade, curva, aderência, gravidade e queda máxima. Números: decisão nossa. */
 export const WATER = { speed: 0.94, turn: 0.88, grip: 0.84, gravity: 0.07, sink: -2.4 };
 
-export type HitKind = 'disc' | 'banana' | 'blast' | 'storm' | 'wave' | 'star' | 'rocket' | 'fire' | 'plant';
+export type HitKind = 'disc' | 'banana' | 'blast' | 'storm' | 'wave' | 'star' | 'rocket' | 'fire' | 'plant' | 'crush';
 /** F1: quadros parado e, depois, invencível. */
 export const HIT: Record<HitKind, readonly [stop: number, safe: number]> = {
   disc: [90, 91], banana: [90, 90], blast: [90, 90], storm: [60, 90], wave: [65, 56], star: [60, 60], rocket: [63, 56],
   fire: [63, 56], plant: [60, 60],
+  // Esmagado por pedra: decisão nossa, igual à explosão.
+  crush: [90, 90],
 };
 
 export interface Driver { name: string; color: number; accent: number; stats: Stats }

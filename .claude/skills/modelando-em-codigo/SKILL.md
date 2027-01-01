@@ -31,4 +31,4 @@ Repita de 3 a 5 até não achar defeito. Modelo bom no ateliê pode falhar na pi
 | Halo branco na pista | cor clara com luz própria passou do limiar do brilho |
 
 ## Limites
-Arte própria, sem copiar personagem da Nintendo. `modelos.bin` fica abaixo de 4 MB comprimido; o gerador mostra o total.
+Arte própria, sem copiar personagem da Nintendo. `modelos.bin` fica abaixo de 5 MB comprimido; o gerador mostra o total.

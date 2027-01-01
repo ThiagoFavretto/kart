@@ -50,6 +50,11 @@ Consultadas em 01/01/2027. Confiança: **A** = fabricante ou documentação ofic
 | F44 | [Mario Wiki: Casco Azul](https://www.mariowiki.com/Spiny_Shell_(blue)) | B | desde o Mario Kart 7 corre pelo chão e volta a atingir quem está no caminho; manual do 8: persegue o primeiro "knocking over any vehicles it hits along the way"; some depois de uma distância |
 | F45 | [Mario Wiki: Caixa de Item](https://www.mariowiki.com/Item_Box) | B | no 8 Deluxe, quem passa por duas caixas da mesma fileira faz as duas sumirem e recebe um item só; a caixa dupla dá dois e fica em lugar fixo |
 | F46 | [Mario Wiki: Impulso de Salto](https://www.mariowiki.com/Jump_Boost) | B | o 8 segue as regras do 7: animação rápida, impulso ao pousar; na rampa de voo a manobra é sempre a mesma; várias manobras no mesmo salto só chegaram no Mario Kart World |
+| F47 | [Mario Wiki: Grumble Volcano](https://www.mariowiki.com/Grumble_Volcano) | B | lava em volta, rampas, gruta com dois caminhos, bolas de lava que caem na pista e fazem rodar, curva longa em U; pedaços da pista afundam nas voltas 2 e 3 |
+| F48 | [Mario Wiki: Bowser's Castle do 8](https://www.mariowiki.com/Bowser%27s_Castle_(Mario_Kart_8)) | B | barras de fogo, bifurcação com estátua gigante que soca a pista, voo de asa sobre a lava, gêiseres de lava que atingem pilotos, pedras lançadas na curva em U, atalho com cogumelo |
+| F49 | [Mario Wiki: Thwomp Ruins](https://www.mariowiki.com/Thwomp_Ruins) | B | começo ao ar livre, túnel com rolos de pedra, trecho aberto com três rotas, duas pedras que esmagam perto do fim, voo e reta |
+| F50 | [Mario Wiki: Thwomp](https://www.mariowiki.com/Thwomp) | B | no Mario Kart caem e sobem em ritmo fixo, sem esperar o piloto; quem está embaixo é esmagado, e no Wii encostar do lado não faz rodar |
+| F51 | [Mario Wiki: Fire Bar](https://www.mariowiki.com/Fire_Bar) | B | bolas de fogo em linha que giram em volta de um bloco e queimam quem passa por elas |
 
 F29 a F32 foram lidas pelo resumo da busca, não pela página inteira.
 

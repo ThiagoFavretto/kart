@@ -44,6 +44,7 @@ export class Room {
     this.loading.delete(p);
     const seat = this.seats.find((s) => s.player === p);
     if (seat) {
+      seat.kart.seen = -1;
       // O computador assume o kart.
       seat.kart.control = 'bot';
       seat.kart.skill = 0.97;
@@ -78,7 +79,7 @@ export class Room {
     for (const s of this.seats) s.player.send({ t: 'start', entries, you: s.kart.id, seed, track });
   }
 
-  state(p: Player, s: KartState): void {
+  state(p: Player, s: KartState & { t?: number }): void {
     const seat = this.seats.find((o) => o.player === p);
     const w = this.world;
     if (!seat || !w || w.t < 0) return;
@@ -86,6 +87,7 @@ export class Room {
     if (seat.itemQueue.length < 8) seat.itemQueue.push(s.item);
     k.input.back = s.back;
     k.pick = s.pick;
+    k.seen = s.t !== undefined && s.t <= w.t + 10 && s.t > w.t - 90 ? Math.max(0, s.t) : w.t;
     const jump = Math.hypot(s.x - k.x, s.z - k.z), { track } = w;
     if (jump > MAX_JUMP) return;
     const before = k.track.s;

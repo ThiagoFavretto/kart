@@ -11,13 +11,13 @@ import { View } from './render/view.ts';
 import { $, clock, dot, hex, Hud, outline } from './ui/hud.ts';
 import { retratos } from './render/art/retratos.ts';
 import { FACES, ICONS, usePhotos } from './ui/icons.ts';
-import { onPause, readInput } from './ui/input.ts';
+import { driving, onPause, readInput } from './ui/input.ts';
 import { TestPanel } from './ui/testes.ts';
 
 const SERVER = (import.meta.env.VITE_SERVER_URL as string | undefined) ?? (import.meta.env.DEV || location.hostname === 'localhost' ? `ws://${location.hostname}:8787` : '');
 const tracks = TRACKS.map((t) => new Track(t));
 /** Uma linha sobre cada pista, na ordem de TRACKS. */
-const TRACK_NOTE = ['curta, curvas abertas e uma ponte', 'longa, com voo de asa, lago e dois caminhos'];
+const TRACK_NOTE = ['curta, curvas abertas e uma ponte', 'longa, com voo de asa, lago e dois caminhos', 'lava, barras de fogo, gêiseres e martelos', 'selva, colossos que esmagam e pedras rolando'];
 const view = new View($<HTMLCanvasElement>('view'));
 usePhotos(retratos());
 const hud = new Hud();
@@ -274,6 +274,7 @@ function pause(on: boolean): void {
   show(on ? 'pause' : null);
   if (on) $('resume').focus();
 }
+driving.on = () => !demo && ['menu', 'lobby', 'pause', 'results'].every((id) => $(id).hidden);
 onPause.run = () => pause($('pause').hidden === true);
 document.addEventListener('visibilitychange', () => { if (document.hidden && !demo && !race.online && race.me.finish === null) pause(true); });
 

@@ -1,3 +1,5 @@
+import type { Hazard, HazardDef } from './perigos.ts';
+
 /** Pista fechada definida por pontos, com desvios opcionais; amostras regulares dão posição, direção e largura. */
 
 export interface ControlPoint {
@@ -18,7 +20,7 @@ export interface Spot extends On { s: number; d: number }
 export interface Box extends Spot { double?: boolean }
 /** `rough` avisa o computador de que o desvio tem terreno ruim. Desvio que sai da pista em `from` e volta em `to`; `b`, no resto da pista, é a posição dele nesta lista, a partir de 1. */
 export interface BranchDef { from: number; to: number; points: ControlPoint[]; rough?: boolean }
-export type Theme = 'campo' | 'canion';
+export type Theme = 'campo' | 'canion' | 'fogo' | 'ruinas';
 export interface TrackDef {
   name: string;
   theme: Theme;
@@ -28,6 +30,9 @@ export interface TrackDef {
   branches?: BranchDef[];
   /** Altura da superfície do lago, na mesma unidade dos pontos. */
   water?: number;
+  /** Altura da lava, só para o desenho: quem cai nela volta para a pista. */
+  lava?: number;
+  hazards?: HazardDef[];
   ramps: (Omit<Ramp, 's'> & { at: number })[];
   pads: (Omit<Pad, 's'> & { at: number })[];
   boxes: { at: number; d: number[]; double?: number[]; b?: number }[];
@@ -53,6 +58,8 @@ export class Track {
   readonly name: string;
   readonly theme: Theme;
   readonly water: number | null;
+  readonly lava: number | null;
+  readonly hazards: Hazard[];
   /** Amostras da pista principal. */
   readonly samples: Sample[];
   readonly lanes: Lane[] = [];
@@ -67,6 +74,7 @@ export class Track {
     this.name = def.name;
     this.theme = def.theme;
     this.water = def.water ?? null;
+    this.lava = def.lava ?? null;
     const fine = curve(def.points, true), main = this.sample(fine, true);
     this.samples = main.samples;
     this.length = main.total;
@@ -82,6 +90,7 @@ export class Track {
     this.ramps = def.ramps.map(({ at, ...r }) => ({ ...r, s: s(at) }));
     this.pads = def.pads.map(({ at, ...p }) => ({ ...p, s: s(at) }));
     for (const row of def.boxes) for (const d of row.d) this.boxes.push({ s: s(row.at), d, double: row.double?.includes(d), b: row.b });
+    this.hazards = (def.hazards ?? []).map((h, id) => ({ ...h, id, s: s(h.at), span: 'to' in h ? this.delta(s(h.at), s(h.to)) : 0 }));
     for (const c of def.coins) for (let k = 0; k < c.n; k++) this.coins.push({ s: this.wrap(s(c.at) + k * c.gap), d: c.d, b: c.b });
   }
 

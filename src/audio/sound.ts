@@ -208,12 +208,16 @@ export class Sound {
         break;
       }
       case 'boost': play('turbo', 0.4 + e.value * 0.12, { rate: 0.94 + e.value * 0.05 }); break;
-      case 'hit': play('golpe', 0.95); break;
+      case 'hit': play('golpe', 0.95); if (e.hit === 'crush') play('pouso', 1.2, { rate: 0.5 }); break;
       case 'block': play('bloqueio', 0.8); break;
       case 'deploy': play('arma', 0.7); break;
       case 'bite': play('mordida', 0.8); break;
       case 'box': play('caixa', 0.45); break;
       case 'splash': play('agua', e.value ? 1 : 0.7); break;
+      case 'slam': play('pouso', 1.3, { rate: 0.6 }); this.tone(70, 0.25, 'sine', 0.35 * near, 36); break;
+      case 'erupt': play('fogo', 1, { rate: 0.75 }); break;
+      case 'impact': play('fogo', 0.8, { rate: 1.1 }); play('pouso', 0.7, { rate: 0.8 }); break;
+      case 'lift': play('pouso', 0.9, { rate: 1.3 }); break;
       case 'glide': play('lanca', 0.55, { rate: 0.7 }); break;
     }
     if (!mine) return;

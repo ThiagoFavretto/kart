@@ -18,7 +18,7 @@ Quem joga vê personagens, karts, itens e cenário que parecem esculpidos e pint
 6. **Luz, material e efeitos**
    - [x] Reflexo do céu na pintura, sombra de contato, faísca, fumaça e fogo com forma suave.
 7. **Peso**
-   - [x] Arquivos de arte somam até 4 MB transferidos.
+   - [x] Arquivos de arte somam até 5 MB transferidos (eram 4 até as specs 16 e 17; decisão nossa).
    - [x] 60 quadros por segundo a 1080p neste PC com 12 karts na tela, medido.
 
 ## Evidência (01/01/2027)

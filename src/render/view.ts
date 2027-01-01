@@ -9,6 +9,7 @@ import { Graos, Marcas } from './art/efeitos.ts';
 import { Acabamento, ajusta, ambiente, CEU } from './art/luz.ts';
 import { forma } from './art/loja.ts';
 import { pintura, TEMPO } from './art/material.ts';
+import { Perigos } from './perigos.ts';
 import { buildScenery, HAZE, type Scenery } from './scenery.ts';
 
 const STAGE_COLOR = [0xffffff, 0x3aa7ff, 0xff9a1f, 0xc04dff] as const;
@@ -43,7 +44,12 @@ export class View {
   private readonly sparks = new Graos();
   private readonly marks = new Marcas();
   private readonly finish: Acabamento;
+  private readonly light: THREE.Texture;
+  private readonly lights = new Map<string, THREE.Texture>();
   private scenery: Scenery | null = null;
+  private hazards: Perigos | null = null;
+  /** Quanto cada kart está amassado, de 0 a 1. */
+  private flat: number[] = [];
   private camYaw = 0;
   private camPos = new THREE.Vector3();
   private shake = 0;
@@ -58,7 +64,7 @@ export class View {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     ajusta(this.renderer);
-    this.scene.environment = ambiente(this.renderer);
+    this.light = this.scene.environment = ambiente(this.renderer);
     this.scene.environmentIntensity = 1;
     this.scene.fog = new THREE.Fog(HAZE, 110, 900);
     this.finish = new Acabamento(this.renderer, this.scene, this.camera);
@@ -82,7 +88,7 @@ export class View {
   load(world: World, me: Kart): void {
     this.world = world;
     this.me = me;
-    if (this.sceneryFor !== world.track) { if (this.scenery) this.scene.remove(this.scenery.group); this.scenery = buildScenery(world.track); this.scene.add(this.scenery.group); this.marks.limpa(); this.sceneryFor = world.track; }
+    if (this.sceneryFor !== world.track) { if (this.scenery) this.scene.remove(this.scenery.group); this.scenery = buildScenery(world.track); this.scene.add(this.scenery.group); if (this.hazards) this.scene.remove(this.hazards.group); this.hazards = new Perigos(world.track, this.sparks); this.scene.add(this.hazards.group); this.sunk = false; this.climate(); { const t = world.track.theme, l = this.scenery.clima?.luz; if (l && !this.lights.has(t)) this.lights.set(t, ambiente(this.renderer, l)); this.scene.environment = this.lights.get(t) ?? this.light; } this.marks.limpa(); this.sceneryFor = world.track; }
     this.race.clear();
     for (const m of [this.boxes, this.symbols, this.coins]) m?.dispose();
     this.things.clear();
@@ -105,6 +111,7 @@ export class View {
     this.rings = this.karts.map((m) => { const g = new THREE.Group(); m.root.add(g); return g; });
     this.spin = world.karts.map(() => 0);
     this.lean = world.karts.map(() => 0);
+    this.flat = world.karts.map(() => 0);
     this.wings = world.karts.map(() => 0);
     this.bank = world.karts.map(() => 0);
     const n = world.track.boxes.length + world.track.boxes.filter((b) => b.double).length;
@@ -128,7 +135,10 @@ export class View {
     const mine = e.kart === this.me.id;
     this.gesture(e);
     switch (e.type) {
-      case 'hit': this.sparks.burst(x, y + 0.4, z, 16, 0xffe066, 8, 'estrela', 0.3); this.sparks.burst(x, y, z, 10, 0xffffff, 3, 'fumaca', 0.5); if (mine) this.shake = 1; break;
+      case 'hit': this.sparks.burst(x, y + 0.4, z, 16, 0xffe066, 8, 'estrela', 0.3); this.sparks.burst(x, y, z, 10, 0xffffff, 3, 'fumaca', 0.5); if (mine) this.shake = 1; if (e.hit === 'crush') this.flat[e.kart] = 1; break;
+      case 'slam': case 'erupt': case 'impact': this.hazards?.event(e.type, e.value, x, y - 0.5, z); this.shake = Math.max(this.shake, (e.type === 'erupt' ? 0.15 : 0.6) * Math.max(0, 1 - this.camPos.distanceTo(new THREE.Vector3(x, y, z)) / 28)); break;
+      case 'lift': this.sparks.burst(x, y, z, 12, 0xcbb98c, 6, 'fumaca', 0.5); break;
+      case 'fall': if (this.world.track.lava !== null) { const l = this.world.track.lava * SCALE; this.sparks.burst(x, l + 0.6, z, 30, 0xff6a13, 11, 'brilho', 0.7); this.sparks.burst(x, l + 0.6, z, 18, 0xffc24a, 14); this.sparks.burst(x, l + 1, z, 8, 0x3d3a44, 4, 'fumaca', 1.2); } break;
       case 'explode': this.sparks.burst(x, y, z, 26, 0x3d3a44, 9, 'fumaca', 1.7); this.sparks.burst(x, y, z, 34, 0xff6a13, 13, 'brilho', 1.3); this.sparks.burst(x, y, z, 50, 0xffc24a, 20); this.sparks.ring(x, y, z, 0xff9a3d, 16); this.shake = Math.max(this.shake, Math.max(0, 1 - this.camPos.distanceTo(new THREE.Vector3(x, y, z)) / 40)); break;
       case 'coin': this.sparks.burst(x, y + 0.5, z, 7, 0xffd21f, 4, 'estrela', 0.22); break;
       case 'box': for (const c of [0xff5d8f, 0xffd60a, 0x5dfdcb, 0x5aa9ff, 0xffffff]) this.sparks.burst(x, y + 0.6, z, 6, c, 8, 'caco', 0.17); this.sparks.burst(x, y + 0.6, z, 8, 0xffffff, 5, 'estrela', 0.3); break;
@@ -154,6 +164,7 @@ export class View {
     world.karts.forEach((k, i) => this.drawKart(k, i, alpha, dt));
     this.drawPickups();
     this.drawThings();
+    this.hazards?.update(world.t + alpha, dt, this.camera.position, this.me.under);
     this.drawVisits(dt);
     this.sparks.step(dt);
     this.follow(alpha, dt);
@@ -177,7 +188,9 @@ export class View {
     const steer = k.control === 'remote' ? k.drift * 0.6 : k.input.steer;
     this.lean[i]! += ((k.drift ? k.drift * 0.42 + steer * 0.14 : steer * 0.07) - this.lean[i]!) * Math.min(1, dt * 10);
     let turn = this.lean[i]!;
-    if (k.stop > 0) turn += this.time * 13;
+    // Amassado, o kart fica no lugar e estufa de volta; nos outros golpes, rodopia.
+    const flat = (this.flat[i] = k.stop > 0 && this.flat[i]! > 0 ? Math.min(1, k.stop / 22) : 0);
+    if (k.stop > 0 && !flat) turn += this.time * 13;
     // Uma volta ou uma olhada para trás, e o piloto retoma o volante ainda no ar.
     const { arms } = m, u = arms.andamento('giro');
     turn += u * u * (3 - 2 * u) * Math.PI * 2 + Math.sin(arms.andamento('olha') * Math.PI) * 0.55;
@@ -198,7 +211,7 @@ export class View {
     for (const w of m.wheels) w.rotation.x = this.spin[i]!;
     for (const f of m.front) f.rotation.y = steer * 0.4;
     const size = k.shrink > 0 ? 0.55 : k.rocket > 0 ? 1.15 : 1;
-    m.root.scale.setScalar(size);
+    m.root.scale.set(size * (1 + flat * 0.45), size * (1 - flat * 0.8), size * (1 + flat * 0.45));
     m.root.visible = !(k.safe > 0 && k.stop <= 0 && k.star <= 0 && Math.floor(this.time * 14) % 2);
 
     for (const f of m.flames) { f.mesh.visible = k.boost > 0; if (f.mesh.visible) { f.mesh.scale.z = 1.1 + Math.random() * 0.5; f.cor.set(this.flame[i] && k.boost > 0 ? this.flame[i]! : 0xff8a1f); } }
@@ -411,12 +424,16 @@ export class View {
     const lago = this.scenery?.lago ?? null, on = lago !== null && this.camera.position.y < lago;
     if (on === this.sunk) return;
     this.sunk = on;
-    const fog = this.scene.fog as THREE.Fog;
-    fog.color.set(on ? 0x1a86a8 : HAZE);
-    [fog.near, fog.far] = on ? [4, 120] : [110, 900];
+    this.climate();
+  }
+  private climate(): void {
+    const on = this.sunk, fog = this.scene.fog as THREE.Fog, c = this.scenery?.clima;
+    fog.color.set(on ? 0x1a86a8 : c?.nevoa ?? HAZE);
+    [fog.near, fog.far] = on ? [4, 120] : [c?.perto ?? 110, c?.longe ?? 900];
     this.scene.background = on ? fog.color : null;
-    this.scene.environmentIntensity = on ? 0.75 : 1;
-    this.sun.color.set(on ? 0x9fe6ee : 0xffeccc);
+    this.scene.environmentIntensity = on ? 0.75 : c?.ambiente ?? 1;
+    this.sun.color.set(on ? 0x9fe6ee : c?.sol ?? 0xffeccc);
+    this.sun.intensity = c?.forca ?? 2.6;
     if (this.scenery) this.scenery.ceu.visible = !on;
     document.body.classList.toggle('sunk', on);
   }

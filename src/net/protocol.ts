@@ -4,7 +4,7 @@ import { type ThingKind, THINGS, type GameEvent, type World } from '../sim/world
 import { wrapAngle } from '../sim/track.ts';
 
 /** Aumente ao mudar qualquer mensagem. */
-export const PROTOCOL = 5;
+export const PROTOCOL = 6;
 export const SNAPSHOT_EVERY = 3;
 export const NAME_MAX = 14;
 
@@ -55,15 +55,17 @@ function readState(v: DataView, o: number): KartState {
   };
 }
 
-export function encodeState(k: Kart, item: boolean): ArrayBuffer {
-  const b = new ArrayBuffer(STATE_BYTES);
-  writeState(new DataView(b), 0, k, item);
+/** `t`: quadro da corrida na tela de quem manda. */
+export function encodeState(k: Kart, item: boolean, t = 0): ArrayBuffer {
+  const b = new ArrayBuffer(STATE_BYTES + 4), v = new DataView(b);
+  writeState(v, 0, k, item);
+  v.setInt32(STATE_BYTES, t);
   return b;
 }
 /** null quando a mensagem não é um estado válido. */
-export function decodeState(v: DataView): KartState | null {
-  if (v.byteLength !== STATE_BYTES) return null;
-  const s = readState(v, 0);
+export function decodeState(v: DataView): (KartState & { t: number }) | null {
+  if (v.byteLength !== STATE_BYTES + 4) return null;
+  const s = { ...readState(v, 0), t: v.getInt32(STATE_BYTES) };
   const ok = Number.isFinite(s.x) && Number.isFinite(s.z) && Math.abs(s.x) < 1e5 && Math.abs(s.z) < 1e5 && Math.abs(s.speed) < 20 && Math.abs(s.drift) <= 1;
   return ok ? s : null;
 }

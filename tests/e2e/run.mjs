@@ -83,6 +83,32 @@ async function controls(browser) {
   await shot(page, 'escudo');
   await page.keyboard.up('KeyE');
   await until(page, () => window.__kart.race.me.held === null, null, 2000);
+  // Enter solta o poder mesmo com foco no botão de som, e não o aciona.
+  const arma = (item) => page.evaluate((item) => { window.__kart.race.me.slots[0] = { item, n: 1, roll: 0 }; }, item);
+  const som = await page.textContent('#mute');
+  await arma('turbo');
+  await page.focus('#mute');
+  await page.keyboard.press('Enter');
+  await until(page, () => window.__kart.race.me.slots[0] === null, null, 2000);
+  assert.equal(await page.textContent('#mute'), som, 'Enter não muda o som');
+  // Troca a tecla do poder na pausa, pelo teclado.
+  await page.keyboard.press('Escape');
+  await page.click('#pause summary');
+  await page.click('#pause [data-key=item0]');
+  await page.keyboard.press('ShiftLeft');
+  assert.match(await page.textContent('#pause .controls p'), /navegador/);
+  await page.keyboard.press('KeyK');
+  assert.equal(await page.textContent('#pause [data-key=item0]'), 'K');
+  await shot(page, 'controles');
+  await page.focus('#resume');
+  await page.keyboard.press('Enter');
+  await until(page, () => document.getElementById('pause').hidden);
+  await arma('turbo');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(200);
+  assert.ok(await page.evaluate(() => window.__kart.race.me.slots[0]), 'Enter não solta mais');
+  await page.keyboard.press('KeyK');
+  await until(page, () => window.__kart.race.me.slots[0] === null, null, 2000);
   // Queda da ponte e volta à pista.
   const fall = await page.evaluate(() => { const t = window.__kart.race.world.track, i = t.samples.findIndex((s) => s.fall) + 6; return [i / t.samples.length, t.at(i).w / 2 + 40]; });
   await place(...fall, 1);
@@ -268,7 +294,43 @@ async function canion(browser) {
   say(`ok cânion inteiro: ${i.place}º em ${(i.finish / 60).toFixed(1)} s ${JSON.stringify(seen)}`);
 }
 
-async function online(browser) {
+/** Pista com perigos: corrida inteira, passando por cada trecho, e um golpe de propósito. */
+const perigosa = (n, nome, golpe) => async (browser) => {
+  const { page, errors } = await open(browser), id = golpe === 'crush' ? 'ruinas' : 'fogo';
+  await page.click(`#menu .track:nth-of-type(${n})`);
+  await page.click('#solo');
+  assert.equal(await page.evaluate(() => window.__kart.race.world.track.name), nome);
+  await page.evaluate(() => { window.__golpes = {}; const { view } = window.__kart, old = view.event.bind(view); view.event = (e) => { if (e.type === 'hit' && e.value === -1 || ['slam', 'erupt', 'impact', 'lift'].includes(e.type)) window.__golpes[e.hit ?? e.type] = (window.__golpes[e.hit ?? e.type] ?? 0) + 1; old(e); }; });
+  await autopilot(page, true);
+  await until(page, () => window.__kart.race.me.glide, null, 120000);
+  await shot(page, `${id}-voo`);
+  await until(page, () => window.__kart.race.me.prog > window.__kart.race.world.track.length, null, 120000);
+  await shot(page, `${id}-volta`);
+  await until(page, () => window.__kart.race.me.finish !== null, null, 300000);
+  await page.waitForSelector('#results:not([hidden])', { timeout: 8000 });
+  const i = await info(page), g = await page.evaluate(() => window.__golpes);
+  // Nova corrida: parado debaixo do perigo, o golpe vem e o kart volta a andar.
+  await page.click('#again');
+  // No quadro 160 a prensa está no alto: posto ali com ela no chão, o kart seria empurrado para fora.
+  await until(page, () => window.__kart.race.world.t > 160);
+  await autopilot(page, false);
+  await page.evaluate((tipo) => {
+    const { me: k, world: w } = window.__kart.race, h = w.track.hazards.find((o) => o.kind === tipo && !o.b), q = w.track.place(h.s, h.d);
+    Object.assign(k, { x: q.x, y: q.y, z: q.z, yaw: q.heading, dir: q.heading, speed: 0, stop: 0, safe: 0 });
+    w.track.project(q.x, q.z, q.i, k.track);
+  }, golpe === 'crush' ? 'press' : 'geyser');
+  await until(page, () => window.__kart.race.me.stop > 20, null, 12000);
+  await shot(page, `${id}-golpe`);
+  await page.keyboard.down('KeyW');
+  const de = await page.evaluate(() => window.__kart.race.me.prog);
+  await until(page, (de) => window.__kart.race.me.prog > de + 300, de, 12000);
+  assert.deepEqual(errors, []);
+  await page.close();
+  say(`ok ${nome}: ${i.place}º em ${(i.finish / 60).toFixed(1)} s, eventos ${JSON.stringify(g)}`);
+};
+const fogo = perigosa(3, 'Vulcão Fornalha', 'fire'), ruinas = perigosa(4, 'Ruínas dos Colossos', 'crush');
+
+const salaEm = (n, nome) => async (browser) => {
   const a = await open(browser);
   // O segundo jogador fica a 120 ms de ida e 120 ms de volta, como quem joga longe do servidor.
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
@@ -290,7 +352,7 @@ async function online(browser) {
   await bp.waitForSelector('#lobby:not([hidden])');
   await until(a.page, () => document.querySelectorAll('#players li').length === 2);
   assert.equal(await bp.isVisible('#go'), false, 'só quem criou começa');
-  await a.page.click('#lobby-tracks .track:nth-of-type(2)');
+  await a.page.click(`#lobby-tracks .track:nth-of-type(${n})`);
   assert.equal(await bp.isVisible('#lobby-tracks'), false, 'só quem criou escolhe a pista');
   await shot(a.page, 'sala');
   // Anota quando o primeiro adversário anda, pelo relógio de cada tela.
@@ -305,6 +367,15 @@ async function online(browser) {
     const t = await p.evaluate(() => window.__largou);
     assert.ok(t >= 0 && t < 40, `adversários andam no quadro ${t}`);
   }
+  // Os perigos dependem do relógio da corrida: as duas telas precisam marcar o mesmo quadro.
+  await until(a.page, () => window.__kart.race.world.t > 400);
+  const relogio = () => { const { t } = window.__kart.race.world; return t - Date.now() * 0.06; };
+  const difs = [];
+  for (let i = 0; i < 9; i++) { const [x, y] = await Promise.all([a.page.evaluate(relogio), bp.evaluate(relogio)]); difs.push(Math.abs(x - y)); await a.page.waitForTimeout(150); }
+  const dif = difs.sort((x, y) => x - y)[4];
+  // Cada tela se atrasa pelo caminho do servidor até ela: aqui, 7 quadros a mais para o Beto. Quem tem rede parecida vê igual.
+  assert.ok(dif < 11, `relógios a ${dif.toFixed(1)} quadros`);
+  say(`relógios online a ${dif.toFixed(1)} quadros`);
   // As gravações decodificam no navegador e as falas saem na corrida.
   await a.page.evaluate(async () => {
     const { rec } = window.__kart.sound;
@@ -345,8 +416,8 @@ async function online(browser) {
   const sons = await a.page.evaluate(() => [...window.__sons]);
   assert.ok(sons.filter((s) => s.startsWith('voz')).length >= 3, `falas na corrida: ${sons}`);
   const visto = await bp.evaluate(() => ({ gestos: [...window.__gestos].sort(), naMao: window.__naMao, asas: window.__asas, helices: window.__helices, pista: window.__kart.race.world.track.name }));
-  assert.equal(visto.pista, 'Cânion das Cachoeiras', 'todos correm na pista escolhida');
-  assert.ok(visto.asas > 2 && visto.helices > 2, `asa e hélice dos outros: ${visto.asas}, ${visto.helices}`);
+  assert.equal(visto.pista, nome, 'todos correm na pista escolhida');
+  assert.ok(visto.asas > 2 && (n !== 2 || visto.helices > 2), `asa e hélice dos outros: ${visto.asas}, ${visto.helices}`);
   assert.ok(visto.naMao > 0, 'o item aparece na mão dos outros');
   for (const g of ['ativa', 'festeja', 'lanca', 'lancaTras']) assert.ok(visto.gestos.includes(g), `gesto dos outros: ${g}`);
   await shot(a.page, 'online-resultado');
@@ -368,8 +439,9 @@ async function online(browser) {
   assert.deepEqual([...a.errors, ...errors], []);
   await a.page.close();
   say(`ok online: mesma classificação nos dois; diferença de posição mediana ${gaps[gaps.length >> 1].toFixed(0)} un, maior ${gaps.at(-1).toFixed(0)} un`);
-  say(ra.join(' | '));
-}
+  say(`${nome}: ${ra.join(' | ')}`);
+};
+const online = salaEm(2, 'Cânion das Cachoeiras'), sala = salaEm(4, 'Ruínas dos Colossos');
 
 /** Mensagens ruins não derrubam o servidor; servidor dormindo avisa e tenta de novo. */
 async function server(browser) {
@@ -399,7 +471,7 @@ async function server(browser) {
 const stop = await serve();
 const browser = await launch();
 try {
-  const jobs = { controls, testes, items, solo, canion, online, server };
+  const jobs = { controls, testes, items, solo, canion, fogo, ruinas, online, sala, server };
   // Os controles dependem do tempo das teclas: rodam sozinhos, antes dos outros.
   // Sem argumento, joga o resto ao mesmo tempo; com argumentos, só os roteiros pedidos.
   const names = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(jobs);

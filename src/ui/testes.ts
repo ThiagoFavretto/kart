@@ -4,6 +4,7 @@ import { chase, gather, give, type Rivals, spent } from '../sim/testes.ts';
 import type { World } from '../sim/world.ts';
 import { $ } from './hud.ts';
 import { ICONS } from './icons.ts';
+import { mapped } from './input.ts';
 
 /** Painel flutuante do modo de testes: um botão por poder. */
 export class TestPanel {
@@ -30,7 +31,7 @@ export class TestPanel {
     $('test-toggle').addEventListener('click', () => { this.toggle(); $('test-toggle').blur(); });
     addEventListener('keydown', (e) => {
       const typing = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLSelectElement;
-      if (e.code === 'KeyT' && !e.repeat && this.world && !typing) this.toggle();
+      if (e.code === 'KeyT' && !mapped('KeyT') && !e.repeat && this.world && !typing) this.toggle();
     });
   }
 

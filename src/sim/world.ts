@@ -6,6 +6,8 @@ import {
 } from './kart.ts';
 import { noTrack, type Projection, type Track, wrapAngle } from './track.ts';
 
+import { bodies, pose, spotOf } from './perigos.ts';
+
 export const THINGS = ['banana', 'disc', 'hunter', 'bomb', 'blue', 'fire', 'boomerang'] as const;
 export type ThingKind = (typeof THINGS)[number];
 export interface Thing {
@@ -98,9 +100,11 @@ export class World {
         this.pickUp();
         this.rings();
         this.stepThings();
+        this.hazards();
         if (this.rareLock > 0) this.rareLock--;
       }
     }
+    this.announce();
     if (this.authority) this.rank();
     this.t++;
   }
@@ -145,6 +149,33 @@ export class World {
       if (!this.authority) continue;
       if (a.star > 0 || a.rocket > 0) this.hit(b, a.star > 0 ? 'star' : 'rocket', a.id);
       if (b.star > 0 || b.rocket > 0) this.hit(a, b.star > 0 ? 'star' : 'rocket', b.id);
+    }
+  }
+
+  /** Golpes dos perigos. De quem joga longe, vale o quadro que estava na tela dele. */
+  private hazards(): void {
+    const { track } = this;
+    for (const k of this.karts) {
+      if (isInvincible(k)) continue;
+      const t = k.seen >= 0 ? k.seen : this.t, up = k.y - k.track.y;
+      for (const h of track.hazards) {
+        const far = track.delta(h.s, k.track.s), lo = Math.min(0, h.span) - 200, hi = Math.max(0, h.span) + 200;
+        if ((h.b ?? 0) !== k.track.b || far < lo || far > hi) continue;
+        // Raio menor que o do desenho: só acerta quem encostou de verdade.
+        const o = bodies(h, t).find((q) => q.hit && up < q.top && up + 24 > q.y && Math.abs(track.delta(q.s, k.track.s)) < q.rs + 8 && Math.abs(k.track.d - q.d) < q.rd + 8);
+        if (o && this.hit(k, o.hit!)) break;
+      }
+    }
+  }
+
+  /** Avisa o som e o desenho no instante de cada golpe. Cada navegador calcula os seus. */
+  private announce(): void {
+    for (const h of this.track.hazards) {
+      if (h.kind === 'bar' || h.kind === 'roll') continue;
+      const p = pose(h, this.t);
+      if (p.n >= 1) continue;
+      const type = h.kind === 'rain' ? 'impact' : h.kind === 'geyser' ? 'erupt' : 'slam', at = spotOf(h, p), q = this.track.place(at.s, at.d, h.b);
+      this.events.push({ type, kart: -1, value: h.id, x: q.x, y: q.y, z: q.z });
     }
   }
 
@@ -425,6 +456,10 @@ export class World {
     this.things = keep;
   }
 
+  private blocked(e: Thing): boolean {
+    const { track, t } = this, { s, d, b } = e.track;
+    return track.hazards.some((h) => (h.kind === 'press' || h.kind === 'slab') && (h.b ?? 0) === b && Math.abs(track.delta(h.s, s)) < h.len / 2 && Math.abs(d - h.d) < h.w / 2 && bodies(h, t).some((o) => o.solid));
+  }
   private stepThing(e: Thing): boolean {
     const { track } = this;
     e.age++;
@@ -446,6 +481,8 @@ export class World {
         e.z += p.tx * Math.sign(e.track.d) * (over + 4);
       }
       e.y = e.track.y;
+      // Pedra no chão para o que rola; o casco azul não passa por aqui.
+      if (this.blocked(e)) { if (e.kind === 'bomb') this.explode(e); return false; }
       if (e.age > (e.kind === 'fire' ? 150 : 720)) return false;
     }
     if (!e.speed && e.age > BOMB_FLIGHT && track.at(e.track.i).air) return false;

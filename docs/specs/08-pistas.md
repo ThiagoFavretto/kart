@@ -18,7 +18,7 @@ Uma etapa por vez; cada uma só começa com a anterior testada.
 2. **Asa**: rampa de voo, planar, cair na água.
 3. **Água**: direção, som e visual.
 4. **Escolha de pista** no menu; na sala, quem criou escolhe.
-5. **Primeira pista**: Cânion das Cachoeiras. Jogar do início ao fim, medir e ajustar.
+5. **Primeira pista**: Cânion das Cachoeiras. Jogar do início ao fim, medir e ajustar. Depois vieram o Vulcão Fornalha (spec 16) e as Ruínas dos Colossos (spec 17).
 6. **Próximas**, uma spec para cada, depois do retorno do Thiago sobre a primeira: montanha de neve com saltos em sequência; cidade à noite com pista elevada; templo submerso.
 
 ## Cânion das Cachoeiras

@@ -1,5 +1,6 @@
 import * as C from './constants.ts';
 import { type Item, RING } from './items.ts';
+import { bodies, pose, SLAB } from './perigos.ts';
 import { BASE, noTrack, type Projection, type Track, wrapAngle } from './track.ts';
 
 export interface Input {
@@ -49,6 +50,10 @@ export interface Kart {
   pick: number;
   /** `prog` ao pegar a última caixa. */
   boxAt: number;
+  /** Perigo sob o qual o kart está; ele não empurra quem já estava embaixo. */
+  under: number;
+  /** Quadro que o jogador remoto via ao mandar a posição; -1 para usar o do mundo. */
+  seen: number;
   /** Poderes ganhos nessa fileira. */
   boxGot: number;
   gasSince: number | null;
@@ -61,7 +66,8 @@ export interface Kart {
 export type Emit = (type: EventType, kart: Kart, value?: number) => void;
 export type EventType =
   | 'hop' | 'drift' | 'charge' | 'boost' | 'trick' | 'pad' | 'land' | 'bump' | 'fall' | 'respawn' | 'stall'
-  | 'hit' | 'block' | 'coin' | 'box' | 'use' | 'throw' | 'explode' | 'bite' | 'lap' | 'finish' | 'draft' | 'go' | 'deploy' | 'ink' | 'steal' | 'gift' | 'glide' | 'splash';
+  | 'hit' | 'block' | 'coin' | 'box' | 'use' | 'throw' | 'explode' | 'bite' | 'lap' | 'finish' | 'draft' | 'go' | 'deploy' | 'ink' | 'steal' | 'gift' | 'glide' | 'splash'
+  | 'lift' | 'slam' | 'erupt' | 'impact';
 
 export const statsOf = (k: Kart) => C.DRIVERS[k.driver]!.stats;
 export const turboStage = (k: Kart): 0 | 1 | 2 | 3 => {
@@ -82,7 +88,7 @@ export function createKart(id: number, name: string, driver: number, control: Co
     track: { ...noTrack(p.i), s: track.wrap(-back), d, y: p.y }, prog: -back,
     drift: 0, charge: 0, driftHeld: false, driftWanted: false, boost: 0, boostPower: 1, boostAccel: 0, trick: false, launched: false, glide: false, wet: false,
     draft: 0, offroad: false, coins: 0, slots: [null, null], held: null, itemHeld: false, uses: 0,
-    stop: 0, safe: 0, star: 0, rocket: 0, shrink: 0, gold: 0, fire: 0, shots: 0, plant: 0, bite: 0, ghost: 0, ink: 0, pick: -1, boxAt: -Infinity, boxGot: 0, stall: 0, respawn: 0, gasSince: null,
+    stop: 0, safe: 0, star: 0, rocket: 0, shrink: 0, gold: 0, fire: 0, shots: 0, plant: 0, bite: 0, ghost: 0, ink: 0, pick: -1, boxAt: -Infinity, under: -1, seen: -1, boxGot: 0, stall: 0, respawn: 0, gasSince: null,
     place: id + 1, finish: null, skill: 1, lane: 0, route: 0, itemWait: 0, stuck: 0,
   };
 }
@@ -159,7 +165,8 @@ export function driveKart(k: Kart, track: Track, t: number, emit: Emit): void {
   const road = k.ink > 0 ? C.GRIP_INK : k.drift ? C.GRIP_DRIFT : C.GRIP_ROAD;
   const grip = k.glide ? C.GLIDE.grip : k.wet ? Math.max(road, C.WATER.grip) : road;
   if (k.grounded || k.glide) k.dir = wrapAngle(k.dir + wrapAngle(k.yaw - k.dir) * (1 - grip));
-  move(k, track, emit);
+  move(k, track, t, emit);
+  if (track.hazards.length) obstruct(k, track, t, emit);
   collectPads(k, track, emit);
 }
 
@@ -250,7 +257,7 @@ function throttle(k: Kart, st: C.Stats, max: number, t: number): void {
   }
 }
 
-function move(k: Kart, track: Track, emit: Emit): void {
+function move(k: Kart, track: Track, t: number, emit: Emit): void {
   k.x += Math.sin(k.dir) * k.speed;
   k.z += Math.cos(k.dir) * k.speed;
   const before = k.track.s;
@@ -262,7 +269,8 @@ function move(k: Kart, track: Track, emit: Emit): void {
   if (over > 0 && !k.track.fall) wall(k, track, over, emit);
 
   const ramp = track.rampHeight(k.track.s, k.track.d, k.track.b), { air, rough } = track.at(k.track.i);
-  let floor = k.track.y + ramp;
+  const slab = slabUnder(k, track, t);
+  let floor = k.track.y + ramp + slab.h;
   // O Foguete passa voando sobre o vão.
   const gone = (k.track.fall && over > 10) || (air && k.rocket <= 0);
   if (gone) floor = -Infinity;
@@ -277,7 +285,11 @@ function move(k: Kart, track: Track, emit: Emit): void {
       k.grounded = false;
       k.vy = 0;
       if (air && k.stop <= 0 && k.speed > 3) openGlider(k, emit);
-    } else k.y = floor;
+    } else if (slab.pop) {
+      // A laje salta e joga o kart para cima: vale manobra, como numa rampa.
+      Object.assign(k, { grounded: false, launched: true, trick: false, vy: SLAB.jump, y: floor });
+      emit('lift', k);
+    } else if (k.y - floor > 20) { k.grounded = false; k.vy = 0; } else k.y = floor;
   }
   if (!k.grounded) {
     if (k.glide) k.vy = Math.max(C.GLIDE.sink, k.vy - C.GLIDE.fall * (k.vy > 0 ? 2 : 1));
@@ -308,6 +320,51 @@ function move(k: Kart, track: Track, emit: Emit): void {
   }
   k.offroad = k.grounded && (rough || Math.abs(k.track.d) > half) && k.star <= 0 && k.rocket <= 0 && k.ghost <= 0;
   if (k.y < k.track.y - 160) { emit('fall', k); rescue(k, track); }
+}
+
+/** Laje debaixo do kart: altura dela e se está saltando agora. Quem chega de lado com ela levantada não sobe. */
+function slabUnder(k: Kart, track: Track, t: number): { h: number; pop: boolean } {
+  for (const h of track.hazards) {
+    if (h.kind !== 'slab' || (h.b ?? 0) !== k.track.b || Math.abs(track.delta(h.s, k.track.s)) > h.len / 2 || Math.abs(k.track.d - h.d) > h.w / 2) continue;
+    const p = pose(h, t);
+    if (p.y > 0 && k.y - k.track.y > p.y - SLAB.high / SLAB.pop - 6) return { h: p.y, pop: p.active };
+  }
+  return { h: 0, pop: false };
+}
+
+/** Pedra assentada é parede: empurra o kart para fora pelo lado mais perto. */
+function obstruct(k: Kart, track: Track, t: number, emit: Emit): void {
+  if (k.respawn > 0) return;
+  let under = -1;
+  for (const h of track.hazards) {
+    if (h.kind === 'geyser' || h.kind === 'rain' || h.kind === 'roll' || (h.b ?? 0) !== k.track.b || Math.abs(track.delta(h.s, k.track.s)) > 200) continue;
+    const up = k.y - k.track.y, R = C.KART_RADIUS;
+    for (const o of bodies(h, t)) {
+      const a = track.delta(o.s, k.track.s), e = k.track.d - o.d, ps = o.rs + R - Math.abs(a), pd = o.rd + R - Math.abs(e);
+      if (ps <= 0 || pd <= 0 || up > o.top - 12) continue;
+      if (!o.solid) { if (o.hit === 'crush') under = h.id; continue; }
+      if (k.under === h.id) { under = h.id; k.speed *= 0.9; continue; }
+      if (k.ghost > 0 || k.rocket > 0) { under = h.id; continue; }
+      if (o.round) {
+        // Poste: desvia para o lado, sem prender.
+        const far = Math.hypot(a, e), into = o.rs + R - far;
+        if (into <= 0) continue;
+        const q = track.at(k.track.i), ua = a / (far || 1), ue = Math.abs(e) < 6 ? 1 : e / far;
+        k.x += (q.tx * ua + q.tz * ue) * into; k.z += (q.tz * ua - q.tx * ue) * into;
+        if (Math.abs(k.speed) > 3) emit('bump', k);
+        k.speed *= 0.85;
+        track.project(k.x, k.z, k.track.i, k.track);
+        continue;
+      }
+      const p = track.at(k.track.i), side = pd < ps, push = (side ? Math.sign(e) || 1 : Math.sign(a) || -1) * (side ? pd : ps);
+      if (side) { k.x += p.tz * push; k.z -= p.tx * push; } else { k.x += p.tx * push; k.z += p.tz * push; }
+      if (Math.abs(k.speed) > 3) emit('bump', k);
+      k.speed *= side ? 0.94 : Math.abs(k.speed) > 2 ? -0.3 : 0;
+      k.drift = k.charge = 0;
+      track.project(k.x, k.z, k.track.i, k.track);
+    }
+  }
+  k.under = under;
 }
 
 export const isWet = (k: Kart, track: Track) => track.water !== null && k.y < track.water - 10;

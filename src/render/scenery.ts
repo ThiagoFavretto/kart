@@ -4,18 +4,22 @@ import { BASE, type Track, VERGE } from '../sim/track.ts';
 import { forma } from './art/loja.ts';
 import { CEU } from './art/luz.ts';
 import { pintura, TEMPO } from './art/material.ts';
+import { buildRuins } from './ruinas.ts';
+import { buildVolcano } from './vulcao.ts';
 import { buildCanyon } from './canion.ts';
 import { SCALE } from './models.ts';
 
 /** Chão, pista e enfeites. Nada aqui afeta a simulação. */
-export interface Scenery { group: THREE.Group; update(cam: THREE.Vector3): void; /** Altura do lago em que se mergulha, em metros, ou null. */ lago: number | null; /** Centro da cortina d'água sobre a pista. */ cortina?: THREE.Vector3; ceu: THREE.Object3D }
+export interface Scenery { group: THREE.Group; update(cam: THREE.Vector3): void; /** Altura do lago em que se mergulha, em metros, ou null. */ lago: number | null; /** Centro da cortina d'água sobre a pista. */ cortina?: THREE.Vector3; ceu: THREE.Object3D; clima?: Clima }
+/** Névoa e sol próprios da pista. */
+export interface Clima { nevoa: number; perto: number; longe: number; sol: number; forca: number; ambiente: number; /** Céu refletido nas peças. */ luz?: { alto: number; meio: number; baixo: number; chao: number } }
 
 /** Cor do horizonte, igual à da névoa. */
 export const HAZE = 0xc9e8f8;
 const AGUA = -1.1;
 
 export function buildScenery(track: Track): Scenery {
-  return track.theme === 'canion' ? buildCanyon(track) : buildMeadow(track);
+  return track.theme === 'canion' ? buildCanyon(track) : track.theme === 'fogo' ? buildVolcano(track) : track.theme === 'ruinas' ? buildRuins(track) : buildMeadow(track);
 }
 
 function buildMeadow(track: Track): Scenery {
@@ -548,10 +552,10 @@ export const NUVEM = new THREE.ShaderMaterial({
     }`,
 });
 
-export function sky(): THREE.Mesh {
+export function sky(cor: { alto: number; meio: number; baixo: number } = { alto: CEU.alto, meio: CEU.meio, baixo: HAZE }): THREE.Mesh {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { a: { value: new THREE.Color(CEU.alto) }, b: { value: new THREE.Color(CEU.meio) }, c: { value: new THREE.Color(HAZE) }, s: { value: CEU.sol } },
+    uniforms: { a: { value: new THREE.Color(cor.alto) }, b: { value: new THREE.Color(cor.meio) }, c: { value: new THREE.Color(cor.baixo) }, s: { value: CEU.sol } },
     vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: `varying vec3 p; uniform vec3 a, b, c, s;
       void main(){ vec3 d = normalize(p); float h = max(d.y, 0.), g = max(dot(d, s), 0.);
