@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RING as RING_SIZE } from '../sim/constants.ts';
 import { type Item, RING } from '../sim/items.ts';
 import { type Kart, ringAngle, turboStage } from '../sim/kart.ts';
-import { wrapAngle } from '../sim/track.ts';
+import { type Spot, wrapAngle } from '../sim/track.ts';
 import type { GameEvent, ThingKind, World } from '../sim/world.ts';
 import { handModel, itemModel, kartModel, type KartModel, plantModel, SCALE, thingModel } from './models.ts';
 import { Graos, Marcas } from './art/efeitos.ts';
@@ -28,6 +28,8 @@ export class View {
   private spin: number[] = [];
   private flame: number[] = [];
   private lean: number[] = [];
+  private wings: number[] = [];
+  private bank: number[] = [];
   private plants: (ReturnType<typeof plantModel> & { bite: number })[] = [];
   private things = new Map<number, THREE.Group>();
   private rings: THREE.Group[] = [];
@@ -45,6 +47,8 @@ export class View {
   private camYaw = 0;
   private camPos = new THREE.Vector3();
   private shake = 0;
+  private zoom = 0;
+  private sunk = false;
   private time = 0;
   private sceneryFor: unknown = null;
   private readonly tmp = new THREE.Object3D();
@@ -101,6 +105,8 @@ export class View {
     this.rings = this.karts.map((m) => { const g = new THREE.Group(); m.root.add(g); return g; });
     this.spin = world.karts.map(() => 0);
     this.lean = world.karts.map(() => 0);
+    this.wings = world.karts.map(() => 0);
+    this.bank = world.karts.map(() => 0);
     const n = world.track.boxes.length;
     this.boxes = new THREE.InstancedMesh(forma('i_caixa.vidro'), GLASS, n);
     this.symbols = new THREE.InstancedMesh(forma('i_caixa.simbolo'), SCULPT, n);
@@ -129,6 +135,8 @@ export class View {
       case 'ink': this.visit('squid', this.world.karts[e.kart]!); break;
       case 'steal': this.visit('ghost', this.world.karts[e.kart]!, this.world.karts[e.value]); break;
       case 'gift': this.sparks.burst(x, y + 0.5, z, 14, 0xfff275, 6, 'estrela', 0.3); break;
+      case 'splash': { const l = this.scenery?.lago ?? y; this.sparks.burst(x, l + 0.3, z, 26, 0xe8fbff, 9, 'faisca', 0.24); this.sparks.burst(x, l, z, 14, 0xffffff, 4, 'fumaca', 1); this.sparks.ring(x, l + 0.1, z, 0xffffff, 6); if (mine) this.drip(e.value === 0); break; }
+      case 'glide': this.sparks.burst(x, y + 1.5, z, 12, 0xffffff, 6, 'estrela', 0.3); break;
       case 'deploy': this.sparks.ring(x, y, z, 0xffffff, 3); break;
       case 'bite': this.plants[e.kart]!.bite = 1; break;
       case 'block': this.sparks.burst(x, y, z, 16, 0x9dffb0, 6); this.sparks.burst(x, y, z, 10, 0xffffff, 7, 'caco', 0.2); break;
@@ -162,8 +170,8 @@ export class View {
     m.root.position.set(x * SCALE, y * SCALE, z * SCALE);
     const ahead = this.world.track.at(k.track.i + 1), here = this.world.track.at(k.track.i);
     const facing = Math.cos(k.yaw - here.heading);
-    const onRamp = k.grounded ? this.world.track.rampHeight(k.track.s + 10, k.track.d) - this.world.track.rampHeight(k.track.s, k.track.d) : 0;
-    const slope = k.grounded ? Math.atan2(ahead.y - here.y, this.world.track.step) + (onRamp > 0 ? Math.atan2(onRamp, 10) : 0) : Math.max(-0.35, Math.min(0.35, k.vy * 0.07));
+    const onRamp = k.grounded ? this.world.track.rampHeight(k.track.s + 10, k.track.d, k.track.b) - this.world.track.rampHeight(k.track.s, k.track.d, k.track.b) : 0;
+    const slope = k.grounded ? Math.atan2(ahead.y - here.y, this.world.track.step) + (onRamp > 0 ? Math.atan2(onRamp, 10) : 0) : k.glide ? Math.max(-0.16, Math.min(0.3, k.vy * 0.06)) : Math.max(-0.35, Math.min(0.35, k.vy * 0.07));
     m.root.rotation.set(-slope * facing, yaw, 0, 'YXZ');
 
     const steer = k.control === 'remote' ? k.drift * 0.6 : k.input.steer;
@@ -171,7 +179,14 @@ export class View {
     let turn = this.lean[i]!;
     if (k.stop > 0) turn += this.time * 13;
     if (k.launched && k.trick) turn += Math.min(1, (this.time * 2.2) % 1) * Math.PI * 2;
-    m.body.rotation.set(k.stop > 0 ? 0.12 : -Math.min(0.1, k.boost > 0 ? 0.08 : 0), turn, -this.lean[i]! * 0.3);
+    // Abre crescendo, e o kart deita para o lado da curva.
+    const open = (this.wings[i]! += ((k.glide ? 1 : 0) - this.wings[i]!) * Math.min(1, dt * 12));
+    m.glider.visible = open > 0.04;
+    m.glider.scale.set(open, 0.4 + open * 0.6, open);
+    this.bank[i]! += ((k.glide ? wrapAngle(k.yaw - p.yaw) * 22 : 0) - this.bank[i]!) * Math.min(1, dt * 5);
+    m.prop.visible = k.wet;
+    m.prop.rotation.z = this.time * 9 + this.spin[i]!;
+    m.body.rotation.set(k.stop > 0 ? 0.12 : -Math.min(0.1, k.boost > 0 ? 0.08 : 0), turn, -this.lean[i]! * 0.3 - Math.max(-0.5, Math.min(0.5, this.bank[i]!)));
     m.body.position.y = k.offroad && Math.abs(k.speed) > 1 ? Math.random() * 0.09 : Math.sin(this.time * 34 + i) * 0.008;
     m.head.rotation.set(0, steer * 0.35, this.lean[i]! * 0.25 + Math.sin(this.time * 9 + i) * 0.012);
     m.detail(Math.hypot(x * SCALE - this.camPos.x, z * SCALE - this.camPos.z) > 20);
@@ -189,7 +204,7 @@ export class View {
     m.shadow.position.set(x * SCALE, k.track.y * SCALE + 0.05, z * SCALE);
     m.shadow.rotation.y = yaw + this.lean[i]!;
     m.shadow.scale.set(2.5 * size, 1, 3.5 * size);
-    m.shadow.visible = m.root.visible && (!k.track.fall || Math.abs(k.track.d) < k.track.w / 2);
+    m.shadow.visible = m.root.visible && !here.air && (!k.track.fall || Math.abs(k.track.d) < k.track.w / 2);
     this.carry(m, k);
     this.act(m, k, steer, dt);
     this.orbit(k, i, alpha);
@@ -211,13 +226,20 @@ export class View {
     ];
     const near = Math.hypot(x * SCALE - this.camPos.x, z * SCALE - this.camPos.z) < 70;
     if (!near) return;
+    const c = this.scenery?.cortina;
+    if (c && Math.abs(k.speed) > 1 && Math.hypot(x * SCALE - c.x, z * SCALE - c.z) < 9 && Math.abs((x * SCALE - c.x) * here.tx + (z * SCALE - c.z) * here.tz) < 0.9) {
+      this.sparks.burst(x * SCALE, y * SCALE + 1.2, z * SCALE, 5, 0xe8fbff, 6, 'faisca', 0.14);
+      if (k === this.me) this.drip(true);
+    }
+    if (k.wet && Math.random() < 0.5) this.sparks.emit(...back(Math.random() * 16 - 8, 30), 0xd8f6ff, 0.7, 0.07 + Math.random() * 0.1, 1.1, 2.2, 'bolha', -1.5);
+    if (k.glide) for (const s of [-38, 38]) this.sparks.emit((x + Math.cos(yaw) * s) * SCALE, y * SCALE + 2.3, (z - Math.sin(yaw) * s) * SCALE, 0xffffff, 0.1, 0.09, 0.45, 0, 'faisca', 0);
     if (k.drift && k.grounded) {
       const st = turboStage(k);
       const c = Math.cos(yaw + this.lean[i]!), n = Math.sin(yaw + this.lean[i]!);
       for (const s of [-14, 14]) {
         const [bx, by, bz] = [(x - n * 14 + c * s) * SCALE, k.track.y * SCALE, (z - c * 14 - n * s) * SCALE];
         if (!k.offroad) this.marks.risca(`${i}/${s}`, bx, by + 0.03, bz, c, -n);
-        if (Math.random() < dt * 22) this.sparks.emit(bx, by + 0.15, bz, 0xe9edf5, 0.7, 0.28, 0.55, 0.8, 'fumaca');
+        if (Math.random() < dt * 22) this.sparks.emit(bx, by + 0.15, bz, k.wet ? 0xe6d3a2 : 0xe9edf5, 0.7, 0.28, 0.55, 0.8, 'fumaca');
         if (!st) continue;
         this.sparks.emit(bx, by + 0.16, bz, STAGE_COLOR[st], 0.1, 0.3 + st * 0.07, 0.09, 0);
         for (let q = 0; q < st; q++) if (Math.random() < dt * 40) this.sparks.emit(bx, by + 0.12, bz, STAGE_COLOR[st], 2.2 + st * 0.8, 0.1 + st * 0.02, 0.4, 3.5 + st, 'faisca');
@@ -331,8 +353,8 @@ export class View {
 
   private drawPickups(): void {
     const { tmp, world } = this, { track } = world;
-    const put = (mesh: THREE.InstancedMesh, i: number, s: number, d: number, up: number, size: number, tilt: number) => {
-      const p = track.place(s, d);
+    const put = (mesh: THREE.InstancedMesh, i: number, { s, d, b }: Spot, up: number, size: number, tilt: number) => {
+      const p = track.place(s, d, b);
       tmp.position.set(p.x * SCALE, p.y * SCALE + up, p.z * SCALE);
       tmp.rotation.set(tilt, this.time * 1.8 + i, tilt);
       tmp.scale.setScalar(size);
@@ -341,10 +363,10 @@ export class View {
     };
     track.boxes.forEach((b, i) => {
       const up = 1.3 + Math.sin(this.time * 2 + i) * 0.1, size = world.boxes[i]! > 0 ? 0 : b.double ? 1.35 : 1;
-      put(this.boxes, i, b.s, b.d, up, size, 0.5);
-      put(this.symbols, i, b.s, b.d, up, size, 0);
+      put(this.boxes, i, b, up, size, 0.5);
+      put(this.symbols, i, b, up, size, 0);
     });
-    track.coins.forEach((c, i) => put(this.coins, i, c.s, c.d, 0.9, world.coins[i]! > 0 ? 0 : 1, 0));
+    track.coins.forEach((c, i) => put(this.coins, i, c, 0.9, world.coins[i]! > 0 ? 0 : 1, 0));
     this.boxes.instanceMatrix.needsUpdate = this.symbols.instanceMatrix.needsUpdate = this.coins.instanceMatrix.needsUpdate = true;
   }
 
@@ -378,15 +400,34 @@ export class View {
     for (const [id, g] of this.things) if (!seen.has(id)) { this.race.remove(g); this.things.delete(id); }
   }
 
+  /** Debaixo d'água a vista fica azul e curta. */
+  private dive(): void {
+    const lago = this.scenery?.lago ?? null, on = lago !== null && this.camera.position.y < lago;
+    if (on === this.sunk) return;
+    this.sunk = on;
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.set(on ? 0x1a86a8 : HAZE);
+    [fog.near, fog.far] = on ? [4, 120] : [110, 900];
+    this.scene.background = on ? fog.color : null;
+    this.scene.environmentIntensity = on ? 0.75 : 1;
+    this.sun.color.set(on ? 0x9fe6ee : 0xffeccc);
+    if (this.scenery) this.scenery.ceu.visible = !on;
+    document.body.classList.toggle('sunk', on);
+  }
+  /** Gotas na tela ao sair do lago. */
+  private drip(out: boolean): void { document.body.classList.toggle('drip', out); if (out) setTimeout(() => document.body.classList.remove('drip'), 1600); }
+
   private follow(alpha: number, dt: number): void {
     const k = this.me, p = this.before[k.id]!;
     const x = (p.x + (k.x - p.x) * alpha) * SCALE, z = (p.z + (k.z - p.z) * alpha) * SCALE;
-    const y = Math.max(k.track.y, p.y + (k.y - p.y) * alpha) * SCALE;
+    const y = Math.max(k.grounded ? k.track.y : -Infinity, p.y + (k.y - p.y) * alpha) * SCALE;
     const flip = k.input.back && k.finish === null ? Math.PI : 0;
     this.camYaw = wrapAngle(this.camYaw + wrapAngle(k.dir - this.camYaw) * (1 - Math.exp(-dt * 7)));
     // Depois da chegada a câmera gira devagar em volta do kart.
     const a = k.finish !== null ? this.camYaw + Math.PI + Math.sin(this.time * 0.4) * 0.7 : this.camYaw + flip;
-    const far = 6.4, up = 2.9;
+    // No voo a câmera recua para caber a asa.
+    this.zoom += ((k.glide ? 1 : 0) - this.zoom) * (1 - Math.exp(-dt * 3));
+    const far = 6.4 + this.zoom * 2.6, up = 2.9 + this.zoom * 1.2;
     this.camPos.set(x - Math.sin(a) * far, y + up, z - Math.cos(a) * far);
     this.camera.position.copy(this.camPos);
     this.shake = Math.max(0, this.shake - dt * 2.5);
@@ -395,6 +436,7 @@ export class View {
     const fov = 66 + (k.boost > 0 || k.rocket > 0 ? 11 : 0);
     this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-dt * 6));
     this.camera.updateProjectionMatrix();
+    this.dive();
     this.sun.position.set(x, y, z).addScaledVector(CEU.sol, 80);
     this.sun.target.position.set(x, y, z);
   }

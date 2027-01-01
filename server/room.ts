@@ -1,6 +1,7 @@
 import { DRIVERS, MAX_KARTS } from '../src/sim/constants.ts';
-import type { EventType, Kart } from '../src/sim/kart.ts';
-import { SUNFLOWER, Track } from '../src/sim/track.ts';
+import { type EventType, isWet, type Kart } from '../src/sim/kart.ts';
+import { TRACKS } from '../src/sim/pistas/index.ts';
+import { Track } from '../src/sim/track.ts';
 import { World } from '../src/sim/world.ts';
 import { encodeSnapshot, type KartState, type RaceEntry, type ServerMessage, SNAPSHOT_EVERY } from '../src/net/protocol.ts';
 
@@ -12,9 +13,9 @@ export interface Player {
 interface Seat { player: Player; kart: Kart; itemQueue: boolean[] }
 
 const SHARED: ReadonlySet<EventType> = new Set(['hit', 'block', 'coin', 'box', 'use', 'throw', 'explode', 'bite', 'finish', 'boost', 'trick', 'fall', 'deploy', 'ink', 'steal', 'gift']);
-const track = new Track(SUNFLOWER);
+const tracks = TRACKS.map((t) => new Track(t));
 /** Maior salto aceito entre dois estados; cobre a volta à pista depois de cair. */
-const MAX_JUMP = 1500;
+const MAX_JUMP = 3000;
 
 export class Room {
   readonly code: string;
@@ -53,7 +54,7 @@ export class Room {
     for (const p of this.players) p.send({ t: 'lobby', code: this.code, you: p.id, players, racing: this.racing });
   }
 
-  start(by: Player, level: number, seed: number): void {
+  start(by: Player, level: number, seed: number, track = 0): void {
     if (this.racing || this.players[0] !== by) return;
     const humans: RaceEntry[] = this.players.map((p) => ({ name: p.name, driver: p.driver, player: p.id }));
     const bots: RaceEntry[] = Array.from({ length: MAX_KARTS - humans.length }, (_, i) => {
@@ -62,9 +63,9 @@ export class Room {
     });
     // Computador larga na frente, como em uma primeira corrida.
     const entries = [...bots, ...humans];
-    this.world = new World(track, entries.map((e) => ({ name: e.name, driver: e.driver, control: e.player === null ? 'bot' : 'remote' })), seed, { level });
+    this.world = new World(tracks[track]!, entries.map((e) => ({ name: e.name, driver: e.driver, control: e.player === null ? 'bot' : 'remote' })), seed, { level });
     this.seats = this.players.map((player, i) => ({ player, kart: this.world!.karts[bots.length + i]!, itemQueue: [] }));
-    for (const s of this.seats) s.player.send({ t: 'start', entries, you: s.kart.id, seed });
+    for (const s of this.seats) s.player.send({ t: 'start', entries, you: s.kart.id, seed, track });
   }
 
   state(p: Player, s: KartState): void {
@@ -75,13 +76,15 @@ export class Room {
     if (seat.itemQueue.length < 8) seat.itemQueue.push(s.item);
     k.input.back = s.back;
     k.pick = s.pick;
-    if (Math.hypot(s.x - k.x, s.z - k.z) > MAX_JUMP) return;
+    const jump = Math.hypot(s.x - k.x, s.z - k.z), { track } = w;
+    if (jump > MAX_JUMP) return;
     const before = k.track.s;
     Object.assign(k, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, dir: s.yaw, speed: s.speed, drift: s.drift });
     k.charge = [0, 300, 600, 901][s.stage]!;
     k.boost = s.boost ? Math.max(k.boost, 6) : 0;
     k.respawn = s.respawn ? 6 : 0;
-    track.project(k.x, k.z, k.track.i, k.track, 30);
+    track.project(k.x, k.z, k.track.i, k.track, jump > 400 ? 90 : 12, k.y);
+    k.wet = isWet(k, track);
     k.prog += track.delta(before, k.track.s);
   }
 

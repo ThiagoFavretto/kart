@@ -1,3 +1,4 @@
+import { TRACKS } from '../src/sim/pistas/index.ts';
 import { createServer } from 'node:http';
 import { randomInt } from 'node:crypto';
 import { type WebSocket, WebSocketServer } from 'ws';
@@ -54,7 +55,7 @@ wss.on('connection', (ws: WebSocket) => {
     let m: ClientMessage;
     try { m = JSON.parse(buf.toString()); } catch { send({ t: 'error', code: 'message' }); return; }
     if (typeof m !== 'object' || m === null) return;
-    if (m.t === 'start') room?.start(player, [0, 1, 2].includes(m.level) ? m.level : 1, randomInt(1, 2 ** 31));
+    if (m.t === 'start') room?.start(player, [0, 1, 2].includes(m.level) ? m.level : 1, randomInt(1, 2 ** 31), Number.isInteger(m.track) && TRACKS[m.track] ? m.track : 0);
     if ((m.t !== 'create' && m.t !== 'join') || room) return;
     if (m.v !== PROTOCOL) { send({ t: 'error', code: 'version' }); return; }
     player.name = cleanName(m.name);

@@ -54,6 +54,15 @@ Nomes próprios; função equivalente à do MK8.
 - Parado ou de ré não recebe item forte (F11).
 - Atingido: perde 3 moedas (F8), fica parado e depois invencível pelos quadros de F1. Isso também responde à queixa de golpes em sequência (F12).
 
+## Pistas grandes
+- **Caminhos divididos (F43):** a posição num desvio vale a distância equivalente na pista principal, então colocação, volta e itens funcionam nos dois.
+- **Atalho de terreno ruim (F43):** a areia corta a velocidade como qualquer terreno fora da pista; só compensa com impulso. Conferido em teste.
+- **Asa (F42):** abre sozinha na rampa azul-clara e não se recolhe; vira-se com a direção normal. Queda, salto e aderência: decisão nossa.
+- **Água (F41):** muda velocidade e direção, aparece uma hélice atrás, limpa a tinta e fecha a asa. Os números (6% mais lento, 12% menos curva): decisão nossa.
+- **Cair no vão do voo:** volta do outro lado, parado e com três moedas a menos. Decisão nossa: dali não há como tomar impulso de novo.
+- **Um andar por vez:** golpes, explosões e batidas não passam da ponte para a pista de baixo.
+- Os adversários escolhem o caminho a cada volta e guardam o turbo para a areia.
+
 ## Controles
 | Ação | Teclado | Gamepad | MK8DX (F4) |
 |---|---|---|---|
@@ -66,4 +75,4 @@ Nomes próprios; função equivalente à do MK8.
 | Pausa | Esc | Start | + |
 
 ## Fora da primeira versão
-Antigravidade, planador, água, motos, modo batalha, 50/100/200cc, pena (só existe no modo batalha).
+Antigravidade, motos, modo batalha, 50/100/200cc, pena (só existe no modo batalha).

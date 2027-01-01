@@ -4,12 +4,13 @@ import { availableParallelism } from 'node:os';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { type Malha, malha } from './malha.ts';
+import { canion } from './modelos/canion.ts';
 import { cenario } from './modelos/cenario.ts';
 import { itens } from './modelos/itens.ts';
 import { pilotos } from './modelos/pilotos.ts';
 import type { Modelo } from './sdf.ts';
 
-const MODELOS: Record<string, Modelo> = { ...pilotos(), ...itens(), ...cenario() };
+const MODELOS: Record<string, Modelo> = { ...pilotos(), ...itens(), ...cenario(), ...canion() };
 const SAIDA = new URL('../../src/render/art/modelos.bin', import.meta.url);
 
 /** Por nó: posição quantizada em 16 bits, normal em 8, cor linear em 16, material em 8, índices perto e longe. */

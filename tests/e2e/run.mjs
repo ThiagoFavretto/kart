@@ -9,7 +9,7 @@ const shot = (page, n) => page.screenshot({ path: `${OUT}${n}.png` });
 const until = (page, fn, arg, timeout = 30000) => page.waitForFunction(fn, arg, { timeout, polling: 50 });
 
 /** Piloto automático que aperta as teclas do jogo: segue o meio da pista, derrapa nas curvas e usa itens. */
-const autopilot = (page, on = true) => page.evaluate((on) => {
+const autopilot = (page, on = true, lane = 0) => page.evaluate(([on, lane]) => {
   clearInterval(window.__pilot);
   const held = new Set();
   const key = (code, want) => {
@@ -24,12 +24,15 @@ const autopilot = (page, on = true) => page.evaluate((on) => {
     const { world, me } = window.__kart.race;
     if (me.finish !== null) { clearInterval(window.__pilot); for (const c of [...held]) key(c, false); return; }
     const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-    const aim = (far) => { const p = world.track.place(me.track.s + far, 0); return wrap(Math.atan2(p.x - me.x, p.z - me.z) - me.yaw); };
+    const aim = (far) => { const p = world.track.ahead(me.track.s, far, 0, me.track.b || lane); return wrap(Math.atan2(p.x - me.x, p.z - me.z) - me.yaw); };
     const e = aim(260), far = aim(620);
     n++;
     if (!window.__seen.turbo && me.boost > 0 && world.t > 300) window.__seen.turbo = true;
     if (me.drift) window.__seen.drift = true;
     if (me.stop > 0) window.__seen.hit = true;
+    if (me.glide) window.__seen.voo = true;
+    if (me.wet) window.__seen.agua = true;
+    if (me.track.b) window.__seen[`caminho${me.track.b}`] = true;
     key('KeyW', world.t > -120);
     const drifting = held.has('Space');
     const curve = Math.abs(far) > 0.5 && Math.sign(far) === Math.sign(e) && me.speed > 5.5;
@@ -38,7 +41,7 @@ const autopilot = (page, on = true) => page.evaluate((on) => {
     key('KeyD', e < -0.06);
     key('KeyE', !!me.slots[0] && me.slots[0].roll === 0 && n % 60 === 0);
   }, 33);
-}, on);
+}, [on, lane]);
 const table = (page) => page.$$eval('#table li', (l) => l.map((x) => x.textContent));
 const names = (rows) => rows.map((r) => r.replace(/\d+:\d+.*$|correndo$|não chegou$/, ''));
 
@@ -123,7 +126,7 @@ async function items(browser) {
   }, [s, item]);
   const chase = (kind) => page.evaluate((kind) => {
     const { me, world: w } = window.__kart.race, p = w.track.place(me.track.s - 1100, 60);
-    w.things.push({ id: 999, kind, owner: 5, x: p.x, y: p.y, z: p.z, dir: p.heading, speed: 15, age: 0, bounces: 0, target: me.id, track: { i: p.i, s: me.track.s - 1100, d: 60, y: p.y, w: 300, fall: false } });
+    w.things.push({ id: 999, kind, owner: 5, x: p.x, y: p.y, z: p.z, dir: p.heading, speed: 15, age: 0, bounces: 0, target: me.id, track: { ...me.track, i: p.i, s: me.track.s - 1100, d: 60, y: p.y } });
   }, kind);
   await setup(0.02, null);
   await chase('hunter');
@@ -233,6 +236,29 @@ async function solo(browser) {
   say(`ok corrida inteira: ${i.place}º em ${(i.finish / 60).toFixed(1)} s ${JSON.stringify(seen)}`);
 }
 
+/** A pista grande do começo ao fim pelo caminho estreito, com uma captura de cada trecho. */
+async function canion(browser) {
+  const { page, errors } = await open(browser);
+  await page.click('#menu .track:nth-of-type(2)');
+  await page.click('#solo');
+  assert.equal(await page.evaluate(() => window.__kart.race.world.track.name), 'Cânion das Cachoeiras');
+  await autopilot(page, true, 1);
+  const when = async (name, fn) => { await until(page, fn, null, 90000); await page.waitForTimeout(500); await shot(page, `canion-${name}`); };
+  await when('largada', () => window.__kart.race.world.t > 60);
+  await when('estreito', () => window.__kart.race.me.track.b === 1);
+  await when('ponte', () => window.__kart.race.world.track.at(window.__kart.race.me.track.i).deck);
+  await when('voo', () => window.__kart.race.me.glide);
+  await when('lago', () => window.__kart.race.me.wet && window.__kart.race.me.grounded);
+  await when('saida', () => !window.__kart.race.me.wet);
+  await until(page, () => window.__kart.race.me.finish !== null, null, 260000);
+  await page.waitForSelector('#results:not([hidden])', { timeout: 8000 });
+  const i = await info(page), seen = await page.evaluate(() => window.__seen);
+  for (const s of ['voo', 'agua', 'caminho1']) assert.ok(seen[s], s);
+  assert.deepEqual(errors, []);
+  await page.close();
+  say(`ok cânion inteiro: ${i.place}º em ${(i.finish / 60).toFixed(1)} s ${JSON.stringify(seen)}`);
+}
+
 async function online(browser) {
   const a = await open(browser);
   // O segundo jogador fica a 120 ms de ida e 120 ms de volta, como quem joga longe do servidor.
@@ -255,6 +281,8 @@ async function online(browser) {
   await bp.waitForSelector('#lobby:not([hidden])');
   await until(a.page, () => document.querySelectorAll('#players li').length === 2);
   assert.equal(await bp.isVisible('#go'), false, 'só quem criou começa');
+  await a.page.click('#lobby-tracks .track:nth-of-type(2)');
+  assert.equal(await bp.isVisible('#lobby-tracks'), false, 'só quem criou escolhe a pista');
   await shot(a.page, 'sala');
   await a.page.click('#go');
   for (const p of [a.page, bp]) { await until(p, () => !window.__kart.demo); await autopilot(p); }
@@ -276,7 +304,10 @@ async function online(browser) {
       m.arms.faz = (g) => { window.__gestos.add(g); faz(g); };
     });
     window.__naMao = 0;
-    setInterval(() => { window.__naMao = Math.max(window.__naMao, view.karts.filter((m, i) => i !== race.me.id && m.arms.palma.children.length).length); }, 100);
+    window.__asas = window.__helices = 0;
+    setInterval(() => {
+      window.__asas = Math.max(window.__asas, view.karts.filter((m, i) => i !== race.me.id && m.glider.visible).length);
+      window.__helices = Math.max(window.__helices, view.karts.filter((m, i) => i !== race.me.id && m.prop.visible).length); window.__naMao = Math.max(window.__naMao, view.karts.filter((m, i) => i !== race.me.id && m.arms.palma.children.length).length); }, 100);
   });
   // Compara onde cada um se vê com onde o outro o vê.
   const gaps = [];
@@ -293,7 +324,9 @@ async function online(browser) {
   const [ra, rb] = [await table(a.page), await table(bp)];
   const sons = await a.page.evaluate(() => [...window.__sons]);
   assert.ok(sons.filter((s) => s.startsWith('voz')).length >= 5, `falas na corrida: ${sons}`);
-  const visto = await bp.evaluate(() => ({ gestos: [...window.__gestos].sort(), naMao: window.__naMao }));
+  const visto = await bp.evaluate(() => ({ gestos: [...window.__gestos].sort(), naMao: window.__naMao, asas: window.__asas, helices: window.__helices, pista: window.__kart.race.world.track.name }));
+  assert.equal(visto.pista, 'Cânion das Cachoeiras', 'todos correm na pista escolhida');
+  assert.ok(visto.asas > 2 && visto.helices > 2, `asa e hélice dos outros: ${visto.asas}, ${visto.helices}`);
   assert.ok(visto.naMao > 0, 'o item aparece na mão dos outros');
   for (const g of ['ativa', 'festeja', 'lanca', 'lancaTras']) assert.ok(visto.gestos.includes(g), `gesto dos outros: ${g}`);
   await shot(a.page, 'online-resultado');
@@ -342,7 +375,7 @@ async function server(browser) {
 const stop = await serve();
 const browser = await launch();
 try {
-  const jobs = { controls, testes, items, solo, online, server };
+  const jobs = { controls, testes, items, solo, canion, online, server };
   // Os controles dependem do tempo das teclas: rodam sozinhos, antes dos outros.
   // Sem argumento, joga o resto ao mesmo tempo; com argumentos, só os roteiros pedidos.
   const names = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(jobs);

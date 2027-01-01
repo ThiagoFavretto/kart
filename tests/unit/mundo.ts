@@ -1,5 +1,6 @@
 import { full, type Item } from '../../src/sim/items.ts';
-import { SUNFLOWER, Track } from '../../src/sim/track.ts';
+import { SUNFLOWER } from '../../src/sim/pistas/index.ts';
+import { Track } from '../../src/sim/track.ts';
 import { World } from '../../src/sim/world.ts';
 
 export const track = new Track(SUNFLOWER);

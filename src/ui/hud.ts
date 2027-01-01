@@ -1,6 +1,7 @@
 import { DRIVERS, FIRE_FRAMES, FPS, GHOST_FRAMES, GOLD_FRAMES, LAPS, PLANT, STAR_FRAMES, STAR_POWER } from '../sim/constants.ts';
 import { count, ITEM_LABEL, ITEMS, RING } from '../sim/items.ts';
 import { type Kart, ringFront } from '../sim/kart.ts';
+import type { Track } from '../sim/track.ts';
 import { lapOf, type Threat, type World } from '../sim/world.ts';
 import { FACES, ICONS } from './icons.ts';
 import { Ink } from './tinta.ts';
@@ -17,7 +18,7 @@ export class Hud {
   private last = new Map<string, string>();
   private bigTimer = 0;
   private noteTimer = 0;
-  private path: [number, number][] = [];
+  private paths: [number, number][][] = [];
   private frame = 0;
   private readonly ink = new Ink();
 
@@ -30,7 +31,7 @@ export class Hud {
     const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
     const k = 312 / Math.max(x1 - x0, z1 - z0);
     this.at = (x, z) => [180 + (x - (x0 + x1) / 2) * k, 180 + (z - (z0 + z1) / 2) * k];
-    this.path = world.track.samples.map((s) => this.at(s.x, s.z));
+    this.paths = world.track.lanes.map((l) => l.samples.map((s) => this.at(s.x, s.z)));
   }
   private at: (x: number, z: number) => [number, number] = () => [0, 0];
 
@@ -126,10 +127,12 @@ export class Hud {
     c.lineJoin = 'round';
     for (const [w, s] of [[22, 'rgba(20,35,63,.65)'], [13, '#fff']] as const) {
       c.lineWidth = w; c.strokeStyle = s;
-      c.beginPath();
-      for (const p of this.path) c.lineTo(...p);
-      c.closePath();
-      c.stroke();
+      this.paths.forEach((path, b) => {
+        c.beginPath();
+        for (const p of path) c.lineTo(...p);
+        if (!b) c.closePath();
+        c.stroke();
+      });
     }
     const spot = (x: number, z: number, r: number, color: string, line: string) => {
       c.beginPath(); c.arc(...this.at(x, z), r, 0, 7); c.fillStyle = color; c.fill(); c.lineWidth = 3; c.strokeStyle = line; c.stroke();
@@ -142,6 +145,22 @@ export class Hud {
     for (const e of world.things) if (e.kind === 'wasp' || (e.kind === 'hunter' && e.target === me.id)) spot(e.x, e.z, 9, e.kind === 'wasp' ? '#2f7bff' : '#e5262b', '#fff');
     spot(me.x, me.z, 12, hex(DRIVERS[me.driver]!.color), '#ff7a1a');
   }
+}
+
+/** Desenho do traçado, para escolher a pista. */
+export function outline(track: Track): SVGSVGElement {
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+  const xs = track.samples.map((s) => s.x), zs = track.samples.map((s) => s.z), [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+  const k = 100 / Math.max(x1 - x0, (z1 - z0) * 1.5);
+  svg.setAttribute('viewBox', '-60 -42 120 84');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const [w, cor] of [[9, '#14233f'], [5, '#fff']] as const) track.lanes.forEach((l, b) => {
+    const path = document.createElementNS(NS, 'path');
+    path.setAttribute('d', `M${l.samples.map((s) => `${((s.x - (x0 + x1) / 2) * k).toFixed(1)} ${((s.z - (z0 + z1) / 2) * k).toFixed(1)}`).join('L')}${b ? '' : 'Z'}`);
+    path.setAttribute('fill', 'none'); path.setAttribute('stroke', cor); path.setAttribute('stroke-width', String(w)); path.setAttribute('stroke-linejoin', 'round');
+    svg.append(path);
+  });
+  return svg;
 }
 
 export function dot(driver: number): HTMLElement {

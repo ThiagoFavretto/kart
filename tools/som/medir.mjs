@@ -16,7 +16,7 @@ try {
     const r = await page.evaluate(async ([file, mode]) => {
       const { Sound } = await import(`/src/audio/${file}`);
       const { World } = await import('/src/sim/world.ts');
-      const { Track, SUNFLOWER } = await import('/src/sim/track.ts');
+      const { Track } = await import('/src/sim/track.ts'), { SUNFLOWER } = await import('/src/sim/pistas/index.ts');
       const RATE = 32000, track = new Track(SUNFLOWER);
       const w = new World(track, Array.from({ length: 12 }, (_, i) => ({ name: '', driver: i % 6, control: 'bot' })), 7, { level: 1 });
       const me = w.karts[2];

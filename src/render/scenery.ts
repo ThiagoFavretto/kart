@@ -1,22 +1,28 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { type Track, VERGE } from '../sim/track.ts';
+import { BASE, type Track, VERGE } from '../sim/track.ts';
 import { forma } from './art/loja.ts';
 import { CEU } from './art/luz.ts';
 import { pintura, TEMPO } from './art/material.ts';
+import { buildCanyon } from './canion.ts';
 import { SCALE } from './models.ts';
 
 /** Chão, pista e enfeites. Nada aqui afeta a simulação. */
-export interface Scenery { group: THREE.Group; update(cam: THREE.Vector3): void }
+export interface Scenery { group: THREE.Group; update(cam: THREE.Vector3): void; /** Altura do lago em que se mergulha, em metros, ou null. */ lago: number | null; /** Centro da cortina d'água sobre a pista. */ cortina?: THREE.Vector3; ceu: THREE.Object3D }
 
 /** Cor do horizonte, igual à da névoa. */
 export const HAZE = 0xc9e8f8;
 const AGUA = -1.1;
 
 export function buildScenery(track: Track): Scenery {
+  return track.theme === 'canion' ? buildCanyon(track) : buildMeadow(track);
+}
+
+function buildMeadow(track: Track): Scenery {
   const group = new THREE.Group(), chao = new Chao(track), matas: Mata[] = [], gira: THREE.Object3D[] = [];
   const mata = (nome: string, m: THREE.Matrix4[], o: MataOpcoes = {}) => { if (m.length) { const x = new Mata(nome, m, o); matas.push(x); group.add(x.group); } };
-  group.add(sky(), terrain(chao), water(chao), ...roads(track), ...bridge(track));
+  const ceu = sky();
+  group.add(ceu, terrain(chao, grass()), water(chao, AGUA, { x: chao.rio.x, z: chao.rio.z + 110 - 280, w: 110, l: 560 }), ...roads(track, grass()), ...bridge(track));
   for (const r of track.ramps) group.add(ramp(track, r.s, r.d, r.w, r.len, r.h));
   for (const p of track.pads) group.add(pad(track, p.s, p.d, p.w, p.len));
   group.add(gate(track));
@@ -26,7 +32,7 @@ export function buildScenery(track: Track): Scenery {
   landmarks(track, chao, mata, group, gira);
   group.traverse((o) => { o.updateMatrix(); if (!gira.includes(o)) o.matrixAutoUpdate = false; });
   return {
-    group,
+    group, ceu, lago: null,
     update(cam) {
       for (const m of matas) m.update(cam);
       gira.forEach((g, i) => { g.rotation.z = TEMPO.value * (0.45 + i * 0.12); });
@@ -35,13 +41,13 @@ export function buildScenery(track: Track): Scenery {
 }
 
 /** Repetível entre máquinas e recargas. */
-function dice(seed: number): () => number {
+export function dice(seed: number): () => number {
   return () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
 }
-const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+export const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
-function canvas(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, cor = true): THREE.CanvasTexture {
+export function canvas(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, cor = true): THREE.CanvasTexture {
   const el = document.createElement('canvas');
   el.width = w; el.height = h;
   draw(el.getContext('2d')!);
@@ -54,7 +60,9 @@ function canvas(w: number, h: number, draw: (c: CanvasRenderingContext2D) => voi
 
 // ---------- relevo ----------
 /** Altura do terreno: acompanha a pista por perto, ondula no meio e vira morro no horizonte. O rio corta tudo. */
-class Chao {
+/** Relevo de uma pista: altura do chão em cada ponto, em metros. */
+export interface Relevo { altura(x: number, z: number): number }
+class Chao implements Relevo {
   readonly rio: { x: number; z: number; cos: number; sin: number; w: number };
   private readonly s: { x: number; y: number; z: number; w: number }[];
   constructor(track: Track) {
@@ -96,7 +104,7 @@ class Chao {
   }
 }
 
-const GRAMA = `
+export const GRAMA = `
   float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float ruido(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
     return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }`;
@@ -136,20 +144,20 @@ function grass(): THREE.MeshStandardMaterial {
   return (gramaMat = m);
 }
 
-function terrain(chao: Chao): THREE.Mesh {
-  const N = 200, R = 760, geo = new THREE.PlaneGeometry(2, 2, N, N).rotateX(-Math.PI / 2), p = geo.getAttribute('position') as THREE.BufferAttribute;
+export function terrain(chao: Relevo, mat: THREE.Material, N = 200, cx = 0, cz = -130): THREE.Mesh {
+  const R = 760, geo = new THREE.PlaneGeometry(2, 2, N, N).rotateX(-Math.PI / 2), p = geo.getAttribute('position') as THREE.BufferAttribute;
   // Malha mais fina no centro, onde se corre.
   const warp = (u: number) => u * (0.34 + 0.66 * u * u) * R;
-  for (let i = 0; i < p.count; i++) { const x = warp(p.getX(i)), z = warp(p.getZ(i)) - 130; p.setXYZ(i, x, chao.altura(x, z), z); }
+  for (let i = 0; i < p.count; i++) { const x = warp(p.getX(i)) + cx, z = warp(p.getZ(i)) + cz; p.setXYZ(i, x, chao.altura(x, z), z); }
   geo.computeVertexNormals();
-  const m = new THREE.Mesh(geo, grass());
+  const m = new THREE.Mesh(geo, mat);
   m.receiveShadow = true;
   return m;
 }
 
-function water(chao: Chao): THREE.Mesh {
-  const { rio } = chao;
-  const mat = new THREE.MeshStandardMaterial({ color: 0x1b93c9, roughness: 0.07, metalness: 0.1, transparent: true });
+/** Espelho d'água; o terreno decide onde ele aparece. */
+export function water(chao: Relevo, nivel: number, area: { x: number; z: number; w: number; l: number }): THREE.Mesh {
+  const mat = new THREE.MeshStandardMaterial({ color: 0x1b93c9, roughness: 0.07, metalness: 0.1, transparent: true, side: THREE.DoubleSide });
   mat.onBeforeCompile = (s) => {
     s.uniforms.tempo = TEMPO;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMundo; attribute float fundo; varying float vFundo;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMundo = (modelMatrix * vec4(position, 1.)).xyz; vFundo = fundo;');
@@ -167,8 +175,8 @@ function water(chao: Chao): THREE.Mesh {
         vec3 nw = normalize(vec3(o0 - onda((w + e.xy) * .8), .55, o0 - onda((w + e.yx) * .8)));
         normal = normalize((viewMatrix * vec4(nw, 0.)).xyz);`);
   };
-  const L = 560, geo = new THREE.PlaneGeometry(110, L, 44, 150).rotateX(-Math.PI / 2), p = geo.getAttribute('position') as THREE.BufferAttribute, f = new Float32Array(p.count);
-  for (let i = 0; i < p.count; i++) { const x = rio.x + p.getX(i), z = rio.z + 110 + p.getZ(i) - L / 2; p.setXYZ(i, x, AGUA, z); f[i] = Math.max(0, AGUA - chao.altura(x, z)); }
+  const geo = new THREE.PlaneGeometry(area.w, area.l, Math.round(area.w / 2.5), Math.round(area.l / 3.7)).rotateX(-Math.PI / 2), p = geo.getAttribute('position') as THREE.BufferAttribute, f = new Float32Array(p.count);
+  for (let i = 0; i < p.count; i++) { const x = area.x + p.getX(i), z = area.z + p.getZ(i); p.setXYZ(i, x, nivel, z); f[i] = Math.max(0, nivel - chao.altura(x, z)); }
   geo.setAttribute('fundo', new THREE.BufferAttribute(f, 1));
   const m = new THREE.Mesh(geo, mat);
   m.receiveShadow = true;
@@ -177,13 +185,13 @@ function water(chao: Chao): THREE.Mesh {
 
 // ---------- pista ----------
 /** Faixa ao longo da pista que passa por vários deslocamentos laterais [d, y]. */
-function ribbon(track: Track, perfil: (i: number) => (readonly [number, number])[] | null, mat: THREE.Material, tile: number): THREE.Mesh {
-  const pos: number[] = [], uv: number[] = [], idx: number[] = [], n = track.samples.length;
-  for (let i = 0; i < n; i++) {
-    const a = perfil(i), b = perfil((i + 1) % n);
-    if (!a || !b) continue;
+export function ribbon(track: Track, perfil: (i: number) => (readonly [number, number])[] | null, mat: THREE.Material, tile: number, b = 0): THREE.Mesh {
+  const pos: number[] = [], uv: number[] = [], idx: number[] = [], n = track.lanes[b]!.samples.length, i0 = b * BASE;
+  for (let i = i0; i < i0 + n - (b ? 1 : 0); i++) {
+    const a = perfil(i), q = perfil(b ? i + 1 : (i + 1) % n);
+    if (!a || !q) continue;
     const o = pos.length / 3, c = a.length;
-    for (const [s, linha, v] of [[track.at(i), a, i], [track.at(i + 1), b, i + 1]] as const) linha.forEach(([d, y], j) => {
+    for (const [s, linha, v] of [[track.at(i), a, i], [track.at(i + 1), q, i + 1]] as const) linha.forEach(([d, y], j) => {
       pos.push((s.x + s.tz * d) * SCALE, s.y * SCALE + y, (s.z - s.tx * d) * SCALE);
       uv.push(j / (c - 1), (v * track.step) / tile);
     });
@@ -207,10 +215,19 @@ function juntaNormais(geo: THREE.BufferGeometry, pos: number[]): void {
   for (let i = 0; i < nor.count; i++) { const s = soma.get(chave(i))!, l = Math.hypot(...s) || 1; nor.setXYZ(i, s[0] / l, s[1] / l, s[2] / l); }
 }
 /** Nos dois lados, com as faces sempre para cima. */
-const lados = (f: (s: 1 | -1) => THREE.Object3D): THREE.Object3D[] => [f(1), f(-1)];
-const vira = (s: number, p: (readonly [number, number])[]): (readonly [number, number])[] => (s > 0 ? [...p].reverse() : p.map(([d, y]) => [-d, y] as const));
+export const lados = (f: (s: 1 | -1) => THREE.Object3D): THREE.Object3D[] => [f(1), f(-1)];
+export const vira = (s: number, p: (readonly [number, number])[]): (readonly [number, number])[] => (s > 0 ? [...p].reverse() : p.map(([d, y]) => [-d, y] as const));
 
-function roads(track: Track): THREE.Object3D[] {
+/** O ponto ao lado dessa amostra cai dentro do asfalto de outro caminho? */
+export function coberto(track: Track, i: number, d: number, folga = 0): boolean {
+  const b = Math.floor((i + BASE / 2) / BASE), p = track.at(i), x = p.x + p.tz * d, z = p.z - p.tx * d;
+  return track.lanes.some((l, c) => c !== b && l.samples.some((q) => {
+    const dx = x - q.x, dz = z - q.z;
+    return Math.abs(q.y - p.y) < 60 && Math.abs(dx * q.tx + dz * q.tz) <= track.step * 0.6 && Math.abs(dx * q.tz - dz * q.tx) < q.w / 2 + folga;
+  }));
+}
+
+export function roads(track: Track, beira: THREE.Material, piso?: THREE.Material): THREE.Object3D[] {
   const r = dice(7);
   const asphalt = canvas(1024, 1024, (c) => {
     c.fillStyle = '#6b6f7b'; c.fillRect(0, 0, 1024, 1024);
@@ -233,13 +250,23 @@ function roads(track: Track): THREE.Object3D[] {
     c.fillStyle = 'rgba(0,0,0,.22)'; c.fillRect(0, 126, 64, 3); c.fillRect(0, 253, 64, 3);
   });
   const half = (i: number) => track.at(i).w / 2;
-  const verge = (i: number) => { let m = 9; for (let k = -6; k <= 6; k++) if (track.at(i + k).fall) m = Math.min(m, Math.abs(k)); return mix(14, VERGE, smooth(1, 6, m)); };
-  const PERTO = VERGE + 26;
-  return [
-    ribbon(track, (i) => [[half(i) - 1, 0], [half(i) / 2, 0.012], [0, 0.015], [-half(i) / 2, 0.012], [-half(i) + 1, 0]], pista, 420),
-    ...lados((s) => ribbon(track, (i) => vira(s, [[half(i) - 2, -0.01], [half(i) - 0.5, 0.045], [half(i) + 2, 0.07], [half(i) + 9, 0.07], [half(i) + 11.5, 0.035], [half(i) + 12, -0.05]]), new THREE.MeshStandardMaterial({ map: zebra, roughness: 0.45 }), 90)),
-    ...lados((s) => ribbon(track, (i) => (track.at(i).fall ? null : vira(s, [[half(i) + 11, 0.0], [half(i) + 30, 0.01], [half(i) + verge(i) * 0.6, 0.02], [half(i) + verge(i), 0], [half(i) + Math.min(PERTO, verge(i) + 26), -0.1], [half(i) + verge(i) + 90, -1.6]])), grass(), 100)),
-  ];
+  const sem = (i: number) => { const p = track.at(i); return p.fall || p.deck || p.air; };
+  const larga = (i: number) => { let m = 9; for (let k = -6; k <= 6; k++) if (sem(i + k)) m = Math.min(m, Math.abs(k)); return mix(14, VERGE, smooth(1, 6, m)); };
+  // Junto de outro caminho, a faixa de grama termina antes do asfalto dele.
+  const varios = track.lanes.length > 1;
+  const verge = (i: number, s: number) => { let v = larga(i); while (varios && v > 14 && coberto(track, i, s * (half(i) + v), 10)) v -= 12; return v; };
+  const some = (i: number, d: number) => varios && coberto(track, i, d);
+  const PERTO = VERGE + 26, faixa = new THREE.MeshStandardMaterial({ map: zebra, roughness: 0.45 });
+  return track.lanes.flatMap((_, b) => {
+    // Na junção, o asfalto do desvio fica por baixo do da pista principal.
+    const chao = (b === 0 ? piso ?? pista : (piso ?? pista).clone());
+    if (b) { if (!piso) { const m = chao as THREE.MeshStandardMaterial; m.map = asphalt; m.bumpMap = relevo; } chao.polygonOffset = true; chao.polygonOffsetFactor = chao.polygonOffsetUnits = 3; }
+    return [
+      ribbon(track, (i) => (track.at(i).air || (b && some(i, half(i)) && some(i, -half(i))) ? null : [[half(i) - 1, 0], [half(i) / 2, 0.012], [0, 0.015], [-half(i) / 2, 0.012], [-half(i) + 1, 0]]), chao, 420, b),
+      ...lados((s) => ribbon(track, (i) => (track.at(i).air || some(i, s * (half(i) + 6)) ? null : vira(s, [[half(i) - 2, -0.01], [half(i) - 0.5, 0.045], [half(i) + 2, 0.07], [half(i) + 9, 0.07], [half(i) + 11.5, 0.035], [half(i) + 12, -0.05]])), faixa, 90, b)),
+      ...lados((s) => ribbon(track, (i) => { if (sem(i) || some(i, s * (half(i) + 20))) return null; const v = verge(i, s); return vira(s, [[half(i) + 11, 0.0], [half(i) + Math.min(30, v * 0.5), 0.01], [half(i) + v * 0.6, 0.02], [half(i) + v, 0], [half(i) + Math.min(PERTO, v + 26), -0.1], [half(i) + v + (v < VERGE - 20 ? 30 : 90), v < VERGE - 20 ? -0.5 : -1.6]]); }, beira, 100, b)),
+    ];
+  });
 }
 
 /** Ponte: bordas, pilares e guarda-corpo baixo, que não segura ninguém. */
@@ -260,8 +287,8 @@ function bridge(track: Track): THREE.Object3D[] {
   return out;
 }
 
-function onTrack(track: Track, s: number, d: number, o: THREE.Object3D, lift = 0): THREE.Object3D {
-  const p = track.place(s, d), q = track.place(s + 30, d);
+export function onTrack(track: Track, s: number, d: number, o: THREE.Object3D, lift = 0, b = 0): THREE.Object3D {
+  const p = track.place(s, d, b), q = track.place(s + 30, d, b);
   o.position.set(p.x * SCALE, p.y * SCALE + lift, p.z * SCALE);
   o.rotation.order = 'YXZ';
   o.rotation.set(-Math.atan2(q.y - p.y, 30), p.heading, 0);
@@ -286,12 +313,12 @@ function setas(fundo: string, borda: string, luz: string, forca: number): THREE.
   return m;
 }
 
-function ramp(track: Track, s: number, d: number, w: number, len: number, h: number): THREE.Object3D {
+export function ramp(track: Track, s: number, d: number, w: number, len: number, h: number, voo = false): THREE.Object3D {
   const [W, L, H] = [w * SCALE, len * SCALE, h * SCALE], g = new THREE.Group();
   const shape = new THREE.Shape([new THREE.Vector2(-0.1, -0.1), new THREE.Vector2(L, -0.1), new THREE.Vector2(L, H - 0.03), new THREE.Vector2(0, -0.03)]);
   const corpo = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: W, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.1, bevelSegments: 3 }).rotateY(-Math.PI / 2).translate(W / 2, 0, 0), new THREE.MeshStandardMaterial({ color: 0xd5dcea, roughness: 0.45 }));
   corpo.castShadow = corpo.receiveShadow = true;
-  const topo = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.94, Math.hypot(L, H) * 0.97, 1, 1), setas('#1f6df0', '#0e3fa8', '#eaf1ff', 0.08));
+  const topo = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.94, Math.hypot(L, H) * 0.97, 1, 1), voo ? setas('#12b5c9', '#0a6f92', '#fff6b0', 0.3) : setas('#1f6df0', '#0e3fa8', '#eaf1ff', 0.08));
   const uv = topo.geometry.getAttribute('uv') as THREE.BufferAttribute;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 3, uv.getY(i) * 2);
   topo.rotation.set(-Math.PI / 2 - Math.atan2(H, L), 0, 0); topo.rotation.order = 'XYZ';
@@ -302,7 +329,7 @@ function ramp(track: Track, s: number, d: number, w: number, len: number, h: num
   return onTrack(track, s, d, g, 0.02);
 }
 
-function pad(track: Track, s: number, d: number, w: number, len: number): THREE.Object3D {
+export function pad(track: Track, s: number, d: number, w: number, len: number): THREE.Object3D {
   const [W, L] = [w * SCALE, len * SCALE], g = new THREE.Group();
   const base = new THREE.Mesh(new RoundedBoxGeometry(W + 0.35, 0.16, L + 0.35, 3, 0.07), new THREE.MeshStandardMaterial({ color: 0x2b3044, roughness: 0.4, metalness: 0.5 }));
   base.position.set(0, 0, L / 2); base.receiveShadow = true;
@@ -314,10 +341,10 @@ function pad(track: Track, s: number, d: number, w: number, len: number): THREE.
   return onTrack(track, s, d, g);
 }
 
-const MODELO = pintura(), VENTO = pintura({ balanco: true });
-const malha = (nome: string, mat: THREE.Material = MODELO) => { const m = new THREE.Mesh(forma(nome), mat); m.castShadow = m.receiveShadow = true; return m; };
+export const MODELO = pintura(), VENTO = pintura({ balanco: true });
+export const malha = (nome: string, mat: THREE.Material = MODELO) => { const m = new THREE.Mesh(forma(nome), mat); m.castShadow = m.receiveShadow = true; return m; };
 
-function gate(track: Track): THREE.Object3D {
+export function gate(track: Track): THREE.Object3D {
   const g = new THREE.Group(), w = (track.at(0).w / 2 + 34) * SCALE;
   for (const s of [-1, 1]) { const p = malha('c_poste.tudo'); p.position.set(s * w, -0.1, 0); g.add(p); }
   const sign = canvas(2048, 320, (c) => {
@@ -345,9 +372,9 @@ function gate(track: Track): THREE.Object3D {
 }
 
 // ---------- cópias ----------
-interface MataOpcoes { mat?: THREE.Material; some?: number; perto?: number; sombra?: boolean; cores?: number[]; fixa?: boolean }
+export interface MataOpcoes { mat?: THREE.Material; some?: number; perto?: number; sombra?: boolean; cores?: number[]; fixa?: boolean }
 /** Muitas cópias de um modelo, em blocos que trocam de detalhe e somem com a distância. */
-class Mata {
+export class Mata {
   readonly group = new THREE.Group();
   private readonly blocos: { c: THREE.Vector3; r: number; perto: THREE.InstancedMesh; longe: THREE.InstancedMesh }[] = [];
   private readonly o: MataOpcoes;
@@ -377,12 +404,12 @@ class Mata {
     }
   }
 }
-type Planta = (nome: string, m: THREE.Matrix4[], o?: MataOpcoes) => void;
+export type Planta = (nome: string, m: THREE.Matrix4[], o?: MataOpcoes) => void;
 const EIXO_Y = new THREE.Vector3(0, 1, 0);
-const spot = (x: number, y: number, z: number, turn: number, size: number | [number, number, number]) =>
+export const spot = (x: number, y: number, z: number, turn: number, size: number | [number, number, number]) =>
   new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(EIXO_Y, turn), typeof size === 'number' ? new THREE.Vector3(size, size, size) : new THREE.Vector3(...size));
 
-function stands(track: Track, chao: Chao, mata: Planta): void {
+export function stands(track: Track, chao: Relevo, mata: Planta, onde = [-150, 170, 490], ponte = true): void {
   const r = dice(99), casas: THREE.Matrix4[] = [], gente: THREE.Matrix4[] = [];
   const poe = (s: number, lado: 1 | -1) => {
     const a = track.place(s, 0), i = a.i, d = lado * (track.at(i).w / 2 + VERGE + 52), p = track.place(s, d), turn = p.heading - (lado * Math.PI) / 2;
@@ -394,8 +421,8 @@ function stands(track: Track, chao: Chao, mata: Planta): void {
       gente.push(m.clone().multiply(spot(-6.7 + k * 0.96 + (r() - 0.5) * 0.3, 1.15 + f * 0.9, 0.0 - f * 1.15, (r() - 0.5) * 0.7, 0.95 + r() * 0.25)));
     }
   };
-  for (const s of [-150, 170, 490]) { poe(s, 1); poe(s, -1); }
-  poe(track.length * 0.56 + 260, 1);
+  for (const s of onde) { poe(s, 1); poe(s, -1); }
+  if (ponte) poe(track.length * 0.56 + 260, 1);
   mata('c_arquibancada.tudo', casas, { perto: 60 });
   mata('c_torcedor.tudo', gente, { mat: TORCIDA, perto: 22, some: 220, sombra: false, cores: [0xff5d5d, 0x4f9bff, 0xffd23f, 0x6fdc7a, 0xff8ad0, 0xffffff, 0xff9a3d, 0xb58cff] });
 }
@@ -452,7 +479,7 @@ function plants(track: Track, chao: Chao, mata: Planta): void {
   mata('c_vaca.tudo', vaca, { perto: 25, some: 200 }); mata('c_feno.tudo', feno, { perto: 20, some: 200 });
 }
 
-function roadside(track: Track, chao: Chao, mata: Planta): void {
+export function roadside(track: Track, chao: Chao, mata: Planta): void {
   const cerca: THREE.Matrix4[] = [], esq: THREE.Matrix4[] = [], dir: THREE.Matrix4[] = [], pneus: THREE.Matrix4[] = [], n = track.samples.length;
   for (let i = 0; i < n; i += 2) {
     if ([-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].some((k) => track.at(i + k).fall)) continue;
@@ -506,7 +533,7 @@ function landmarks(track: Track, chao: Chao, mata: Planta, group: THREE.Group, g
   mata('c_nuvem.tudo', nuvens, { mat: NUVEM, sombra: false, perto: 2000, some: 4000 });
 }
 /** Nuvens não escurecem com a névoa nem com a própria sombra. */
-const NUVEM = new THREE.ShaderMaterial({
+export const NUVEM = new THREE.ShaderMaterial({
   fog: false,
   uniforms: { sol: { value: CEU.sol }, haze: { value: new THREE.Color(HAZE) } },
   vertexShader: `varying vec3 n, p; attribute vec4 mat; varying float ao;
@@ -521,7 +548,7 @@ const NUVEM = new THREE.ShaderMaterial({
     }`,
 });
 
-function sky(): THREE.Mesh {
+export function sky(): THREE.Mesh {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: { a: { value: new THREE.Color(CEU.alto) }, b: { value: new THREE.Color(CEU.meio) }, c: { value: new THREE.Color(HAZE) }, s: { value: CEU.sol } },

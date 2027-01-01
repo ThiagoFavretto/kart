@@ -1,6 +1,6 @@
 import type { World } from '../sim/world.ts';
-import { hitKart, type Kart, takeGift, turboStage } from '../sim/kart.ts';
-import { type Projection, wrapAngle } from '../sim/track.ts';
+import { hitKart, isWet, type Kart, takeGift, turboStage } from '../sim/kart.ts';
+import { noTrack, wrapAngle } from '../sim/track.ts';
 import {
   type ClientMessage, decodeSnapshot, encodeState, PROTOCOL, type ServerMessage, type Snapshot, type SnapKart, SNAPSHOT_EVERY,
 } from './protocol.ts';
@@ -173,7 +173,11 @@ export class OnlineRace {
     k.held = q.held;
     k.slots = q.slots;
     k.prog = q.prog;
-    this.world.track.project(k.x, k.z, k.track.i, k.track, far ? 80 : 8);
+    const { track } = this.world;
+    track.project(k.x, k.z, k.track.i, k.track, far ? 80 : 8, k.y);
+    k.wet = isWet(k, track);
+    // A asa não vem na mensagem: abre sobre o vão e fecha na água ou no chão.
+    k.glide = !k.wet && k.rocket <= 0 && (track.at(k.track.i).air || (k.glide && k.y > k.track.y + 6));
   }
 }
-const NO_TRACK: Projection = { i: 0, s: 0, d: 0, y: 0, w: 0, fall: false };
+const NO_TRACK = noTrack();

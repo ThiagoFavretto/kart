@@ -1,20 +1,23 @@
 import { DRIVERS, FPS, LAPS, MAX_KARTS } from './sim/constants.ts';
 import { ITEM_HELP, ITEM_LABEL, ITEMS } from './sim/items.ts';
 import type { Kart } from './sim/kart.ts';
-import { SUNFLOWER, Track } from './sim/track.ts';
+import { TRACKS } from './sim/pistas/index.ts';
+import { Track } from './sim/track.ts';
 import { type Entry, lapOf, World } from './sim/world.ts';
 import { CHANNELS, Sound } from './audio/sound.ts';
 import { NetClient, type OnlineRace } from './net/client.ts';
 import { cleanName, type ServerMessage } from './net/protocol.ts';
 import { View } from './render/view.ts';
-import { $, clock, dot, hex, Hud } from './ui/hud.ts';
+import { $, clock, dot, hex, Hud, outline } from './ui/hud.ts';
 import { retratos } from './render/art/retratos.ts';
 import { FACES, ICONS, usePhotos } from './ui/icons.ts';
 import { onPause, readInput } from './ui/input.ts';
 import { TestPanel } from './ui/testes.ts';
 
 const SERVER = (import.meta.env.VITE_SERVER_URL as string | undefined) ?? (import.meta.env.DEV || location.hostname === 'localhost' ? `ws://${location.hostname}:8787` : '');
-const track = new Track(SUNFLOWER);
+const tracks = TRACKS.map((t) => new Track(t));
+/** Uma linha sobre cada pista, na ordem de TRACKS. */
+const TRACK_NOTE = ['curta, curvas abertas e uma ponte', 'longa, com voo de asa, lago e dois caminhos'];
 const view = new View($<HTMLCanvasElement>('view'));
 usePhotos(retratos());
 const hud = new Hud();
@@ -30,7 +33,8 @@ let net: NetClient | null = null;
 let lobby: Extract<ServerMessage, { t: 'lobby' }> | null = null;
 
 // ---------- preferências ----------
-const saved = JSON.parse(localStorage.getItem('kart') ?? '{}') as { name?: string; driver?: number; assist?: boolean; autogas?: boolean; level?: string };
+const saved = JSON.parse(localStorage.getItem('kart') ?? '{}') as { name?: string; driver?: number; assist?: boolean; autogas?: boolean; level?: string; track?: number };
+let chosen = tracks[saved.track ?? 0] ? (saved.track ?? 0) : 0;
 const pref = {
   get name() { return cleanName($<HTMLInputElement>('name').value); },
   get driver() { return Number(document.querySelector<HTMLInputElement>('input[name=driver]:checked')?.value ?? 2); },
@@ -55,6 +59,17 @@ DRIVERS.forEach((d, i) => {
   label.append(input, card);
   $('drivers').append(label);
 });
+const cards = [...document.querySelectorAll('.tracks')].flatMap((box, n) => tracks.map((track, i) => {
+  const label = document.createElement('label'), input = document.createElement('input'), card = document.createElement('span'), info = document.createElement('small');
+  label.className = 'track';
+  Object.assign(input, { type: 'radio', name: `track${n}`, checked: i === chosen });
+  input.addEventListener('change', () => { chosen = i; save(); for (const c of cards) c.input.checked = c.i === i; if (demo && !net) attract(); });
+  info.textContent = TRACK_NOTE[i]!;
+  card.append(outline(track), track.name, info);
+  label.append(input, card);
+  box.append(label);
+  return { i, input };
+}));
 $('items').append(...ITEMS.map((item) => {
   const li = document.createElement('li'), text = document.createElement('span'), name = document.createElement('b');
   li.innerHTML = ICONS[item];
@@ -63,7 +78,7 @@ $('items').append(...ITEMS.map((item) => {
   li.append(text);
   return li;
 }));
-const save = () => localStorage.setItem('kart', JSON.stringify({ name: $<HTMLInputElement>('name').value, driver: pref.driver, assist: pref.assist, autogas: pref.autogas, level: String(pref.level) }));
+const save = () => localStorage.setItem('kart', JSON.stringify({ name: $<HTMLInputElement>('name').value, driver: pref.driver, assist: pref.assist, autogas: pref.autogas, level: String(pref.level), track: chosen }));
 $('menu').addEventListener('change', save);
 
 // ---------- telas ----------
@@ -76,8 +91,8 @@ function show(s: Screen): void {
 }
 const status = (text: string) => { $('status').textContent = text; };
 
-function begin(entries: Entry[], me: number, seed: number, online: boolean, testes = false): void {
-  const world = new World(track, entries, seed, { authority: !online, level: pref.level, endless: testes });
+function begin(entries: Entry[], me: number, seed: number, online: boolean, testes = false, track = chosen): void {
+  const world = new World(tracks[track] ?? tracks[0]!, entries, seed, { authority: !online, level: pref.level, endless: testes });
   testing = testes;
   // Sem contagem: o teste começa andando.
   if (testes) world.t = -1;
@@ -105,7 +120,7 @@ function solo(testes = false): void {
 /** Corrida só do computador, atrás do menu. */
 function attract(): void {
   sound.stopRace();
-  const world = new World(track, Array.from({ length: MAX_KARTS }, (_, i) => ({ name: '', driver: i % DRIVERS.length, control: 'bot' as const })), 11, { level: 1 });
+  const world = new World(tracks[chosen]!, Array.from({ length: MAX_KARTS }, (_, i) => ({ name: '', driver: i % DRIVERS.length, control: 'bot' as const })), 11, { level: 1 });
   world.t = -1;
   race = { world, me: world.karts[3]!, online: null, lap: 1, wrong: 0, done: 0, alarm: 0 };
   demo = true;
@@ -167,7 +182,7 @@ function receive(m: ServerMessage): void {
       if (demo) show('lobby');
       break;
     case 'start':
-      begin(m.entries.map((e, i) => ({ name: e.name, driver: e.driver, control: i === m.you ? 'human' : 'remote' })), m.you, m.seed, true);
+      begin(m.entries.map((e, i) => ({ name: e.name, driver: e.driver, control: i === m.you ? 'human' : 'remote' })), m.you, m.seed, true, false, m.track);
       break;
     case 'end':
       race.world.ended = true;
@@ -191,7 +206,7 @@ function drawLobby(): void {
     return li;
   }));
   const mine = host?.id === you;
-  $('go').hidden = !mine;
+  $('go').hidden = $('lobby-tracks').hidden = !mine;
   $('wait').textContent = mine ? `As ${MAX_KARTS - players.length} vagas livres ficam com o computador.` : `Esperando ${host?.name ?? 'quem criou a sala'} começar.`;
 }
 
@@ -214,7 +229,7 @@ click('copy', () => {
   navigator.clipboard.writeText(url.href).then(() => { $('copy').textContent = 'Link copiado'; }, () => { $('copy').textContent = url.href; });
   setTimeout(() => { $('copy').textContent = 'Copiar link de convite'; }, 2500);
 });
-click('go', () => net?.send({ t: 'start', level: pref.level }));
+click('go', () => net?.send({ t: 'start', level: pref.level, track: chosen }));
 click('leave', () => home());
 click('resume', () => pause(false));
 click('restart', () => solo(testing));

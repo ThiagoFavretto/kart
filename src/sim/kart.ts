@@ -1,6 +1,6 @@
 import * as C from './constants.ts';
 import { type Item, RING } from './items.ts';
-import { type Projection, type Track, VERGE, wrapAngle } from './track.ts';
+import { BASE, noTrack, type Projection, type Track, wrapAngle } from './track.ts';
 
 export interface Input {
   /** -1 a 1; positivo = esquerda. */
@@ -37,6 +37,8 @@ export interface Kart {
   drift: number; charge: number; driftHeld: boolean; driftWanted: boolean;
   boost: number; boostPower: number; boostAccel: number;
   trick: boolean; launched: boolean;
+  /** De asa aberta; debaixo d'água. */
+  glide: boolean; wet: boolean;
   draft: number;
   offroad: boolean;
   coins: number;
@@ -49,13 +51,13 @@ export interface Kart {
   place: number;
   finish: number | null;
   skill: number;
-  lane: number; itemWait: number; stuck: number;
+  lane: number; route: number; itemWait: number; stuck: number;
 }
 
 export type Emit = (type: EventType, kart: Kart, value?: number) => void;
 export type EventType =
   | 'hop' | 'drift' | 'charge' | 'boost' | 'trick' | 'pad' | 'land' | 'bump' | 'fall' | 'respawn' | 'stall'
-  | 'hit' | 'block' | 'coin' | 'box' | 'use' | 'throw' | 'explode' | 'bite' | 'lap' | 'finish' | 'draft' | 'go' | 'deploy' | 'ink' | 'steal' | 'gift';
+  | 'hit' | 'block' | 'coin' | 'box' | 'use' | 'throw' | 'explode' | 'bite' | 'lap' | 'finish' | 'draft' | 'go' | 'deploy' | 'ink' | 'steal' | 'gift' | 'glide' | 'splash';
 
 export const statsOf = (k: Kart) => C.DRIVERS[k.driver]!.stats;
 export const turboStage = (k: Kart): 0 | 1 | 2 | 3 => {
@@ -73,11 +75,11 @@ export function createKart(id: number, name: string, driver: number, control: Co
   return {
     id, name, driver, control, assist: false, input: idleInput(),
     x: p.x, y: p.y, z: p.z, vy: 0, yaw: p.heading, dir: p.heading, speed: 0, grounded: true,
-    track: { i: p.i, s: track.wrap(-back), d, y: p.y, w: 300, fall: false }, prog: -back,
-    drift: 0, charge: 0, driftHeld: false, driftWanted: false, boost: 0, boostPower: 1, boostAccel: 0, trick: false, launched: false,
+    track: { ...noTrack(p.i), s: track.wrap(-back), d, y: p.y }, prog: -back,
+    drift: 0, charge: 0, driftHeld: false, driftWanted: false, boost: 0, boostPower: 1, boostAccel: 0, trick: false, launched: false, glide: false, wet: false,
     draft: 0, offroad: false, coins: 0, slots: [null, null], held: null, itemHeld: false, uses: 0,
     stop: 0, safe: 0, star: 0, rocket: 0, shrink: 0, gold: 0, fire: 0, shots: 0, plant: 0, bite: 0, ghost: 0, ink: 0, pick: -1, stall: 0, respawn: 0, gasSince: null,
-    place: id + 1, finish: null, skill: 1, lane: 0, itemWait: 0, stuck: 0,
+    place: id + 1, finish: null, skill: 1, lane: 0, route: 0, itemWait: 0, stuck: 0,
   };
 }
 
@@ -150,8 +152,9 @@ export function driveKart(k: Kart, track: Track, t: number, emit: Emit): void {
   }
 
   // Aderência: a direção do movimento persegue a do kart.
-  const grip = k.ink > 0 ? C.GRIP_INK : k.drift ? C.GRIP_DRIFT : C.GRIP_ROAD;
-  if (k.grounded) k.dir = wrapAngle(k.dir + wrapAngle(k.yaw - k.dir) * (1 - grip));
+  const road = k.ink > 0 ? C.GRIP_INK : k.drift ? C.GRIP_DRIFT : C.GRIP_ROAD;
+  const grip = k.glide ? C.GLIDE.grip : k.wet ? Math.max(road, C.WATER.grip) : road;
+  if (k.grounded || k.glide) k.dir = wrapAngle(k.dir + wrapAngle(k.yaw - k.dir) * (1 - grip));
   move(k, track, emit);
   collectPads(k, track, emit);
 }
@@ -172,7 +175,7 @@ function launch(k: Kart, emit: Emit): void {
 }
 
 function steer(k: Kart, st: C.Stats, pressed: boolean, emit: Emit): void {
-  const inp = k.input;
+  const inp = k.input, turn = k.wet ? C.WATER.turn : 1;
   const ratio = k.speed / C.topSpeed(st.speed, 0);
   if (pressed) {
     if (k.grounded) {
@@ -205,14 +208,14 @@ function steer(k: Kart, st: C.Stats, pressed: boolean, emit: Emit): void {
   if (k.drift) {
     const inward = inp.steer * k.drift;
     // Neutro 0,7; fechado 1,2; aberto 0,2 da taxa de derrapagem: decisão nossa.
-    k.yaw = wrapAngle(k.yaw + k.drift * C.driftRate(st.handling) * (0.7 + 0.5 * inward));
+    k.yaw = wrapAngle(k.yaw + k.drift * C.driftRate(st.handling) * turn * (0.7 + 0.5 * inward));
     const before = turboStage(k);
     k.charge += inward >= C.CHARGE_STICK ? C.CHARGE_FAST : C.CHARGE_SLOW;
     const after = turboStage(k);
     if (after > before) emit('charge', k, after);
   } else {
-    const bite = Math.min(1, Math.abs(k.speed) / 2.5) * (k.grounded ? 1 : 0.5) * Math.sign(k.speed || 1);
-    k.yaw = wrapAngle(k.yaw + inp.steer * C.steerRate(st.handling) * bite * 1.25);
+    const bite = Math.min(1, Math.abs(k.speed) / 2.5) * (k.grounded ? 1 : k.glide ? 0.8 : 0.5) * Math.sign(k.speed || 1);
+    k.yaw = wrapAngle(k.yaw + inp.steer * C.steerRate(st.handling) * turn * bite * 1.25);
   }
 }
 
@@ -223,6 +226,7 @@ function throttle(k: Kart, st: C.Stats, max: number, t: number): void {
   if (k.star > 0) limit *= C.STAR_POWER;
   else if (k.offroad && k.boost <= 0) limit *= C.OFFROAD;
   if (k.shrink > 0) limit *= 0.75;
+  if (k.wet) limit *= C.WATER.speed;
   // Curva fechada sem derrapar custa velocidade: decisão nossa.
   if (!k.drift && k.grounded) limit *= 1 - 0.06 * Math.abs(inp.steer);
 
@@ -246,30 +250,35 @@ function move(k: Kart, track: Track, emit: Emit): void {
   k.x += Math.sin(k.dir) * k.speed;
   k.z += Math.cos(k.dir) * k.speed;
   const before = k.track.s;
-  const wasUp = track.rampHeight(before, k.track.d);
+  const was = track.rampAt(before, k.track.d, k.track.b);
   track.project(k.x, k.z, k.track.i, k.track);
   k.prog += track.delta(before, k.track.s);
 
-  const half = k.track.w / 2;
-  const edge = half + (k.track.fall ? 0 : VERGE);
-  const over = Math.abs(k.track.d) - edge;
+  const half = k.track.w / 2, over = Math.abs(k.track.d) - half - k.track.verge;
   if (over > 0 && !k.track.fall) wall(k, track, over, emit);
 
-  const ramp = track.rampHeight(k.track.s, k.track.d);
+  const ramp = track.rampHeight(k.track.s, k.track.d, k.track.b), { air, rough } = track.at(k.track.i);
   let floor = k.track.y + ramp;
-  const gone = k.track.fall && over > 10;
+  // O Foguete passa voando sobre o vão.
+  const gone = (k.track.fall && over > 10) || (air && k.rocket <= 0);
   if (gone) floor = -Infinity;
   if (k.grounded) {
-    if (gone) { k.grounded = false; k.vy = 0; }
-    else if (wasUp > 15 && ramp === 0 && k.speed > 3) {
+    if (was && was.h > 15 && ramp === 0 && k.speed > 3) {
       k.grounded = false;
       k.launched = true;
       k.trick = false;
       k.vy = C.RAMP_JUMP;
+      if (was.glide && k.rocket <= 0) { openGlider(k, emit); k.vy = C.GLIDE.jump; }
+    } else if (gone) {
+      k.grounded = false;
+      k.vy = 0;
+      if (air && k.stop <= 0 && k.speed > 3) openGlider(k, emit);
     } else k.y = floor;
   }
   if (!k.grounded) {
-    k.vy -= C.GRAVITY;
+    if (k.glide) k.vy = Math.max(C.GLIDE.sink, k.vy - C.GLIDE.fall * (k.vy > 0 ? 2 : 1));
+    else if (k.wet) k.vy = Math.max(C.WATER.sink, k.vy - C.WATER.gravity);
+    else k.vy -= C.GRAVITY;
     k.y += k.vy;
     if (k.y <= floor && k.vy <= 0) {
       k.y = floor;
@@ -282,23 +291,42 @@ function move(k: Kart, track: Track, emit: Emit): void {
           emit('boost', k, 1);
         }
       }
-      k.launched = k.trick = false;
+      k.launched = k.trick = k.glide = false;
       k.vy = 0;
     }
   }
-  k.offroad = k.grounded && Math.abs(k.track.d) > half && k.star <= 0 && k.rocket <= 0 && k.ghost <= 0;
+  const wet = isWet(k, track);
+  if (wet !== k.wet) {
+    k.wet = wet;
+    emit('splash', k, wet ? 1 : 0);
+    // F41: a água fecha a asa e limpa a tinta.
+    if (wet) { k.glide = false; wash(k); }
+  }
+  k.offroad = k.grounded && (rough || Math.abs(k.track.d) > half) && k.star <= 0 && k.rocket <= 0 && k.ghost <= 0;
   if (k.y < k.track.y - 160) { emit('fall', k); rescue(k, track); }
+}
+
+export const isWet = (k: Kart, track: Track) => track.water !== null && k.y < track.water - 10;
+
+function openGlider(k: Kart, emit: Emit): void {
+  k.glide = k.launched = true;
+  k.drift = k.charge = 0;
+  emit('glide', k);
 }
 
 /** Recoloca no meio da pista, parado por um instante. */
 export function rescue(k: Kart, track: Track): void {
   // Antes do trecho sem proteção, para não cair de novo.
-  let i = k.track.i, steps = 0;
-  while (track.at(i).fall && steps < 80) { i--; steps++; }
-  const s = track.wrap(i * track.step);
+  let { i, b } = k.track, steps = 0;
+  while (track.at(i).fall && steps++ < 80) i--;
+  // De um vão de voo, segue do outro lado: dali não daria para tomar impulso de novo.
+  while (track.at(i).air && steps++ < 120) i++;
+  const lane = track.lanes[b]!, j = i - b * BASE;
+  if (j < 0 || j >= lane.samples.length) b = 0;
+  const s = b ? track.wrap(lane.at[j]!) : track.wrap(i * track.step);
   k.prog += track.delta(k.track.s, s);
-  const p = track.place(s, 0);
-  Object.assign(k, { x: p.x, z: p.z, y: p.y + 60, vy: 0, yaw: p.heading, dir: p.heading, speed: 0, grounded: false, launched: false });
+  const p = track.place(s, 0, b);
+  Object.assign(k, { x: p.x, z: p.z, y: p.y + 60, vy: 0, yaw: p.heading, dir: p.heading, speed: 0, grounded: false, launched: false, glide: false });
   Object.assign(k, { drift: 0, charge: 0, boost: 0, respawn: 50, stuck: 0, coins: Math.max(0, k.coins - C.COINS_LOST) });
   k.track.i = p.i;
   track.project(k.x, k.z, p.i, k.track);
@@ -324,6 +352,7 @@ function wall(k: Kart, track: Track, over: number, emit: Emit): void {
 function collectPads(k: Kart, track: Track, emit: Emit): void {
   if (!k.grounded || k.stop > 0) return;
   for (const p of track.pads) {
+    if ((p.b ?? 0) !== k.track.b) continue;
     const a = track.delta(p.s, k.track.s);
     if (a < 0 || a > p.len || Math.abs(k.track.d - p.d) > p.w / 2) continue;
     if (k.boost < C.PAD_BOOST.frames - 15) emit('pad', k);

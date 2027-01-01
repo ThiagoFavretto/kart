@@ -4,7 +4,7 @@ import { type ThingKind, THINGS, type GameEvent, type World } from '../sim/world
 import { wrapAngle } from '../sim/track.ts';
 
 /** Aumente ao mudar qualquer mensagem. */
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 export const SNAPSHOT_EVERY = 3;
 export const NAME_MAX = 14;
 
@@ -13,11 +13,11 @@ export interface RaceEntry { name: string; driver: number; player: number | null
 
 export type ClientMessage =
   | { t: 'create' | 'join'; v: number; code?: string; name: string; driver: number }
-  | { t: 'start'; level: number }
+  | { t: 'start'; level: number; track: number }
   | { t: 'again' };
 export type ServerMessage =
   | { t: 'lobby'; code: string; you: number; players: LobbyPlayer[]; racing: boolean }
-  | { t: 'start'; entries: RaceEntry[]; you: number; seed: number }
+  | { t: 'start'; entries: RaceEntry[]; you: number; seed: number; track: number }
   | { t: 'events'; list: GameEvent[] }
   | { t: 'end' }
   | { t: 'error'; code: 'version' | 'room' | 'full' | 'racing' | 'message' };

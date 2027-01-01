@@ -84,6 +84,11 @@ export const HOP = 1.6; // decisão nossa
 export const RAMP_JUMP = 4.2; // decisão nossa
 export const COINS_LOST = 3; // F8
 
+/** Asa (F42): salto na rampa de voo, queda máxima, quanto a queda muda por quadro e aderência. Números: decisão nossa. */
+export const GLIDE = { jump: 5.2, sink: -1.75, fall: 0.07, grip: 0.9 };
+/** Debaixo d'água (F41): velocidade, curva, aderência, gravidade e queda máxima. Números: decisão nossa. */
+export const WATER = { speed: 0.94, turn: 0.88, grip: 0.84, gravity: 0.07, sink: -2.4 };
+
 export type HitKind = 'disc' | 'oil' | 'blast' | 'storm' | 'wave' | 'star' | 'rocket' | 'fire' | 'plant';
 /** F1: quadros parado e, depois, invencível. */
 export const HIT: Record<HitKind, readonly [stop: number, safe: number]> = {

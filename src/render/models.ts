@@ -31,6 +31,8 @@ export interface KartModel {
   arms: Bracos;
   flames: Chama[];
   rocket: THREE.Mesh;
+  /** Asa do voo e hélice da água. */
+  glider: THREE.Mesh; prop: THREE.Mesh;
   /** O brilho próprio deste material serve ao Prisma. */
   tint: THREE.MeshStandardMaterial;
   shadow: THREE.Mesh;
@@ -82,11 +84,16 @@ export function kartModel(driver: number): KartModel {
   rocket.position.y = -0.25;
   rocket.visible = false;
   root.add(rocket);
+  const glider = peca('i_asa.tudo', tint), prop = peca('i_helice.tudo', tint);
+  glider.position.set(0, 1.6, 0);
+  prop.position.set(0, 0.62, -1.5);
+  glider.visible = prop.visible = false;
+  body.add(glider, prop);
   const shadow = new THREE.Mesh(BLOB, BLOB_MAT);
   shadow.scale.set(2.5, 1, 3.5);
   let longe = false;
   return {
-    root, body, wheels, front, head, held, arms, flames, rocket, tint, shadow,
+    root, body, wheels, front, head, held, arms, flames, rocket, glider, prop, tint, shadow,
     detail(far) {
       if (far === longe) return;
       longe = far;

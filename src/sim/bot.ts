@@ -17,8 +17,9 @@ export function driveBot(k: Kart, world: World): void {
   inp.brake = false;
 
   const look = 150 + Math.abs(k.speed) * 22;
-  const ahead = bend(track, k.track.s, 750);
-  const target = track.place(k.track.s + look, lane(k, world, ahead));
+  const b = route(k, world);
+  const ahead = bend(track, k.track.s, 750, b);
+  const target = track.ahead(k.track.s, look, lane(k, world, ahead), b);
   const want = wrapAngle(Math.atan2(target.x - k.x, target.z - k.z) - k.dir);
 
   if (k.drift) {
@@ -43,9 +44,30 @@ export function driveBot(k: Kart, world: World): void {
 }
 
 /** Quanto a pista vira, em radianos, na distância à frente. */
-function bend(track: Track, s: number, dist: number): number {
+function bend(track: Track, s: number, dist: number, b: number): number {
+  if (b) return wrapAngle(track.ahead(s, dist, 0, b).heading - track.ahead(s, 80, 0, b).heading);
   const i = Math.floor(s / track.step);
   return wrapAngle(track.at(i + Math.round(dist / track.step)).heading - track.at(i + 2).heading);
+}
+
+/** Caminho a seguir: onde já está, ou o escolhido para a próxima divisão. O de terreno ruim, só com impulso na mão. */
+function route(k: Kart, { track, lapSeed }: World): number {
+  if (k.track.b) return (k.route = k.track.b);
+  const r = track.lanes[k.route]!;
+  const { s } = k.track;
+  if (k.route) {
+    const past = track.delta(r.s0, s);
+    if (past > 0 && (past > (r.s1 - r.s0) / 2 || track.lanes[0]!.link[k.track.i]! < 0)) k.route = 0;
+    return k.route;
+  }
+  for (let b = 1; b < track.lanes.length; b++) {
+    const l = track.lanes[b]!, far = track.delta(s, l.s0);
+    // Uma decisão por volta, num ponto fixo antes da divisão.
+    if (far < 500 || far > 500 + Math.max(1, k.speed) * 1.5) continue;
+    const lap = Math.floor(k.prog / track.length), power = k.boost > 30 || k.slots.some((q) => q && ['turbo', 'turbo3', 'gold', 'star'].includes(q.item));
+    if (l.rough ? power : (k.id + lap + lapSeed) % 2 === 0) k.route = b;
+  }
+  return k.route;
 }
 
 function lane(k: Kart, world: World, ahead: number): number {
@@ -57,7 +79,7 @@ function lane(k: Kart, world: World, ahead: number): number {
     for (let i = 0; i < track.boxes.length; i++) {
       const b = track.boxes[i]!;
       const a = track.delta(k.track.s, b.s);
-      if (a < 60 || a > 800 || world.boxes[i]! > 0) continue;
+      if ((b.b ?? 0) !== k.track.b || a < 60 || a > 800 || world.boxes[i]! > 0) continue;
       const cost = Math.abs(b.d - k.track.d);
       if (cost < best) { best = cost; d = b.d; }
     }
@@ -65,7 +87,7 @@ function lane(k: Kart, world: World, ahead: number): number {
   for (const e of world.things) {
     if (e.kind !== 'oil' && e.kind !== 'bomb') continue;
     const a = track.delta(k.track.s, e.track.s);
-    if (a > 0 && a < 420 && Math.abs(e.track.d - d) < 48) d = e.track.d + (e.track.d > 0 ? -60 : 60);
+    if (e.track.b === k.track.b && a > 0 && a < 420 && Math.abs(e.track.d - d) < 48) d = e.track.d + (e.track.d > 0 ? -60 : 60);
   }
   return Math.max(-room, Math.min(room, d));
 }
@@ -87,7 +109,12 @@ function items(k: Kart, world: World): void {
   }
   if (!slot || slot.roll > 0) { k.itemWait = 40 + Math.floor(world.random() * 160); return; }
   if (k.itemWait-- > 0 || k.stop > 0) return;
-  const straight = Math.abs(bend(world.track, k.track.s, 700)) < 0.5;
+  const straight = Math.abs(bend(world.track, k.track.s, 700, k.track.b)) < 0.5;
+  // No atalho de terreno ruim, o impulso sai na hora; no voo, guarda.
+  const turbo = slot.item === 'turbo' || slot.item === 'turbo3' || slot.item === 'gold';
+  if (turbo && world.track.lanes[k.track.b]!.rough) { inp.item = k.boost < 5; k.itemWait = 8; return; }
+  const shortcut = world.track.lanes.find((l) => l.rough && world.track.delta(k.track.s, l.s0) > 0 && world.track.delta(k.track.s, l.s0) < 4500);
+  if (k.glide || (turbo && shortcut)) return;
   if ((slot.item === 'turbo' || slot.item === 'turbo3' || slot.item === 'gold') && (!straight || k.boost > 0)) return;
   if (slot.item === 'squid' && k.place === 1) return;
   if (slot.item === 'boomerang' && !ahead(k, world, 420, 0.3) && world.random() < 0.99) return;
@@ -106,7 +133,7 @@ export function assistSteer(k: Kart, world: World): void {
   // Direção assistida: só corrige perto da borda e impede cair.
   const half = k.track.w / 2;
   if (Math.abs(k.track.d) < half - 50 || k.drift) return;
-  const t = world.track.place(k.track.s + 260, 0);
+  const t = world.track.ahead(k.track.s, 260, 0, k.track.b);
   const want = wrapAngle(Math.atan2(t.x - k.x, t.z - k.z) - k.dir);
   k.input.steer = Math.max(-1, Math.min(1, k.input.steer * 0.3 + want * 4));
 }

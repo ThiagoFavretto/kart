@@ -34,6 +34,8 @@ export class Sound {
   private bus!: Record<Channel, GainNode>;
   /** Baixa motor e música por um instante para o golpe ou a explosão aparecer. */
   private duck!: GainNode;
+  /** Abafa motor e música debaixo d'água. */
+  private sea!: BiquadFilterNode;
   private noise!: AudioBuffer;
   private rec!: Recordings;
   private readonly moving = new Map<string, Loop>();
@@ -61,7 +63,8 @@ export class Sound {
     this.master.connect(new DynamicsCompressorNode(c, { threshold: -12, ratio: 5, attack: 0.004, release: 0.18 }))
       .connect(new GainNode(c, { gain: 0.5 })).connect(new WaveShaperNode(c, { curve })).connect(c.destination);
     this.duck = new GainNode(c);
-    this.duck.connect(this.master);
+    this.sea = new BiquadFilterNode(c, { type: 'lowpass', frequency: 20000, Q: 0.3 });
+    this.duck.connect(this.sea).connect(this.master);
     this.rec = new Recordings(c);
     const make = (ch: Channel) => {
       const g = new GainNode(c, { gain: this.volume[ch] * LEVEL[ch] });
@@ -111,6 +114,7 @@ export class Sound {
     this.before = c.currentTime;
     this.engine.update(k, topSpeed(statsOf(k).speed, 0), world.t < 0, paused, paused ? 0 : dt);
     this.follow(k, world, paused);
+    this.sea.frequency.setTargetAtTime(k.wet ? 650 : 20000, c.currentTime, k.wet ? 0.06 : 0.12);
     // Ultrapassagem: a colocação nova precisa durar meio segundo para valer uma fala.
     if (k.place >= this.place || world.t < 120) { if (k.place > this.place || world.t < 120) this.place = k.place; this.placeFor = 0; }
     else if (!paused && (this.placeFor += dt) > 0.5) { this.place = k.place; this.placeFor = 0; if (k.finish === null) this.say(k.id, k.driver, 'passa', 1, 0); }
@@ -209,6 +213,8 @@ export class Sound {
       case 'deploy': play('arma', 0.7); break;
       case 'bite': play('mordida', 0.8); break;
       case 'box': play('caixa', 0.45); break;
+      case 'splash': play('agua', e.value ? 1 : 0.7); break;
+      case 'glide': play('lanca', 0.55, { rate: 0.7 }); break;
     }
     if (!mine) return;
     switch (e.type) {

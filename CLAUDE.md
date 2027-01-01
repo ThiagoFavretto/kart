@@ -6,6 +6,7 @@ Jogo de kart com itens, no navegador, para PC, com corrida online entre amigos. 
 - Jogo: `npm run dev`. Servidor de salas: `npm run server` (porta 8787).
 - Verificação completa: `npm run check`. Um teste: `npx vitest run tests/unit/kart.test.ts`
 - Modelos 3D (só ao mudar `tools/arte`): `npm run arte`
+- Medir uma pista sem abrir o jogo (volta, quedas, desvios): `node tools/pista/medir.ts 1`. Fotos dela: `PISTA=1 node tools/arte/cena.mjs PASTA nome:fração`
 - Teste jogando no Chrome: `npm run build` e `npm run e2e`
 - Modo de testes: botão no menu; entrega qualquer item. Item novo em `ITEMS` já aparece lá.
 
@@ -18,5 +19,6 @@ Pesquisa, mecânicas, planejamento, specs, desenvolvimento, teste de código, te
 ## Decisões que o código não mostra
 - Cada navegador simula o próprio kart; o servidor decide itens, golpes e chegada. Motivo: o Render não tem região no Brasil.
 - O servidor roda TypeScript direto no Node: imports com `.ts` e sem `enum`, `namespace` ou parâmetros-propriedade.
+- Pista nova: definição em `src/sim/pistas`, no fim de `TRACKS` (a posição é o número usado na rede), e cenário do tema em `src/render`.
 - Arte, sons e nomes são próprios ou de licença livre, nunca da Nintendo.
 - Publicar só com pedido do Thiago.

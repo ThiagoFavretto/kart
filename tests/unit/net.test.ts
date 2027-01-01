@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { cleanName, decodeSnapshot, decodeState, encodeSnapshot, encodeState, type ServerMessage } from '../../src/net/protocol.ts';
 import { type NetClient, OnlineRace } from '../../src/net/client.ts';
-import { SUNFLOWER, Track } from '../../src/sim/track.ts';
+import { SUNFLOWER } from '../../src/sim/pistas/index.ts';
+import { Track } from '../../src/sim/track.ts';
 import { World } from '../../src/sim/world.ts';
 import { type Player, Room } from '../../server/room.ts';
 

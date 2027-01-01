@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import * as C from '../../src/sim/constants.ts';
 import { createKart, driveKart, type EventType, type Kart, tickTimers, turboStage } from '../../src/sim/kart.ts';
-import { Track } from '../../src/sim/track.ts';
+import { noTrack, Track } from '../../src/sim/track.ts';
 
 /** Oval com retas longas, para isolar a direção. */
 const oval = new Track({
-  name: 'teste', ramps: [{ at: 0.1, d: 0, w: 200, len: 120, h: 40 }], pads: [{ at: 0.16, d: 0, w: 80, len: 100 }], boxes: [], coins: [],
+  name: 'teste', theme: 'campo', ramps: [{ at: 0.1, d: 0, w: 200, len: 120, h: 40 }], pads: [{ at: 0.16, d: 0, w: 80, len: 100 }], boxes: [], coins: [],
   points: [{ x: 0, z: 0 }, { x: 6000, z: 0 }, { x: 12000, z: 0 }, { x: 14000, z: -2000 }, { x: 12000, z: -4000 }, { x: 6000, z: -4000 }, { x: 0, z: -4000 }, { x: -2000, z: -2000 }],
 });
 function rig(driver = 2) {
@@ -161,7 +161,7 @@ describe('pista', () => {
   it('projeção e posição são inversas', () => {
     for (const [s, d] of [[500, 40], [oval.length * 0.45, -120], [oval.length - 5, 0]] as const) {
       const p = oval.place(s, d);
-      const q = oval.project(p.x, p.z, p.i, { i: 0, s: 0, d: 0, y: 0, w: 0, fall: false });
+      const q = oval.project(p.x, p.z, p.i, noTrack());
       expect(Math.abs(oval.delta(s, q.s))).toBeLessThan(8);
       expect(q.d).toBeCloseTo(d, 0);
     }

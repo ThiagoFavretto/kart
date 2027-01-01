@@ -27,8 +27,8 @@ export function chama(tam = 1): Chama {
   return { mesh, cor };
 }
 
-export type Grao = 'brilho' | 'faisca' | 'fumaca' | 'estrela' | 'caco';
-const TIPO: Record<Grao, number> = { brilho: 0, faisca: 1, fumaca: 2, estrela: 3, caco: 4 };
+export type Grao = 'brilho' | 'faisca' | 'fumaca' | 'estrela' | 'caco' | 'bolha';
+const TIPO: Record<Grao, number> = { brilho: 0, faisca: 1, fumaca: 2, estrela: 3, caco: 4, bolha: 5 };
 const MAX = 1400;
 interface P { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number; size: number; tipo: number; r: number; g: number; b: number; giro: number; peso: number }
 
@@ -63,6 +63,7 @@ export class Graos {
           if (tipo < 1.5) { a = pow(max(1. - r, 0.), 1.7); k = mix(k, vec3(1.3), smoothstep(.55, 1., 1. - r)) * 1.5; }
           else if (tipo < 2.5) { float b = 1. - smoothstep(.45, 1., r + .12 * sin(atan(q.y, q.x) * 5. + c.r * 9.)); a = b * .55; k *= .82 + .3 * (q.y * .5 + .5); soma = 0.; }
           else if (tipo < 3.5) { float s = abs(q.x) * abs(q.y) * 9. + r * r * .9; a = smoothstep(1., .25, s + r * .35); k = mix(k, vec3(1.25), a * .45) * 1.25; }
+          else if (tipo > 4.5) { a = smoothstep(1., .9, r) * (.25 + smoothstep(.55, .9, r) * .6 + smoothstep(.3, .1, length(q - vec2(-.35, .4)))); }
           else { a = step(abs(q.x), .8) * step(abs(q.y), .55); soma = 0.; }
           a *= c.a; if (a < .004) discard;
           gl_FragColor = vec4(k * a, a * (1. - soma));

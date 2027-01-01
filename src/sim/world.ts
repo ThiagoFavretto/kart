@@ -4,7 +4,7 @@ import { full, HOLDABLE, type Item, RING, rollItem, SAFE_FROM_GHOST, SHIELD } fr
 import {
   type Control, createKart, driveKart, type Emit, type EventType, giveBoost, hitKart, isInvincible, type Kart, rescue, ringAngle, ringFront, shiftSlots, type Slot, statsOf, takeGift, tickTimers, wash,
 } from './kart.ts';
-import { type Projection, type Track, VERGE, wrapAngle } from './track.ts';
+import { noTrack, type Projection, type Track, wrapAngle } from './track.ts';
 
 export const THINGS = ['oil', 'disc', 'hunter', 'bomb', 'wasp', 'fire', 'boomerang'] as const;
 export type ThingKind = (typeof THINGS)[number];
@@ -25,6 +25,8 @@ const BLAST = 130;
 /** Quadros que a bomba jogada para a frente passa no ar; decisão nossa. */
 const BOMB_FLIGHT = 30;
 const WAVE = 220;
+/** Diferença de altura que separa um andar da pista do outro. */
+const FLOOR = 150;
 
 export class World {
   readonly track: Track;
@@ -105,7 +107,7 @@ export class World {
 
   // Foguete: segue o centro da pista sem errar.
   private pilot(k: Kart): void {
-    const p = this.track.place(k.track.s + 220, 0);
+    const p = this.track.ahead(k.track.s, 220, 0, k.track.b);
     k.yaw = k.dir = wrapAngle(k.dir + wrapAngle(Math.atan2(p.x - k.x, p.z - k.z) - k.dir) * 0.2);
     k.drift = 0;
   }
@@ -114,7 +116,7 @@ export class World {
     let behind = false;
     if (k.speed > 5 && k.boost <= 0) {
       for (const o of this.karts) {
-        if (o === k || o.speed < 4) continue;
+        if (o === k || o.speed < 4 || Math.abs(o.y - k.y) > 40) continue;
         const dx = o.x - k.x, dz = o.z - k.z;
         const ahead = dx * Math.sin(k.dir) + dz * Math.cos(k.dir);
         const side = Math.abs(dx * Math.cos(k.dir) - dz * Math.sin(k.dir));
@@ -154,7 +156,7 @@ export class World {
       if (k.respawn > 0 || k.y > k.track.y + 60) continue;
       for (let i = 0; i < track.boxes.length; i++) {
         const b = track.boxes[i]!;
-        if (this.boxes[i]! > 0 || Math.abs(track.delta(b.s, k.track.s)) > 26 || Math.abs(b.d - k.track.d) > 34) continue;
+        if ((b.b ?? 0) !== k.track.b || this.boxes[i]! > 0 || Math.abs(track.delta(b.s, k.track.s)) > 26 || Math.abs(b.d - k.track.d) > 34) continue;
         this.boxes[i] = 60;
         this.fill(k);
         if (b.double) this.fill(k);
@@ -162,7 +164,7 @@ export class World {
       }
       for (let i = 0; i < track.coins.length; i++) {
         const c = track.coins[i]!;
-        if (this.coins[i]! > 0 || Math.abs(track.delta(c.s, k.track.s)) > 24 || Math.abs(c.d - k.track.d) > 28) continue;
+        if ((c.b ?? 0) !== k.track.b || this.coins[i]! > 0 || Math.abs(track.delta(c.s, k.track.s)) > 24 || Math.abs(c.d - k.track.d) > 28) continue;
         this.takeCoin(k, i);
       }
     }
@@ -338,7 +340,7 @@ export class World {
     const near = (o: { x: number; z: number }) => Math.hypot(o.x - x, o.z - z) < P.radius;
     for (const o of this.karts) if (o !== k && o.respawn <= 0 && Math.abs(o.y - k.y) < 30 && near(o)) this.hit(o, 'plant', k.id);
     this.things = this.things.filter((e) => e.kind === 'wasp' || !near(e));
-    this.track.coins.forEach((c, i) => { if (this.coins[i]! <= 0 && Math.abs(this.track.delta(c.s, k.track.s)) < 200 && near(this.track.place(c.s, c.d))) this.takeCoin(k, i); });
+    this.track.coins.forEach((c, i) => { if (this.coins[i]! <= 0 && Math.abs(this.track.delta(c.s, k.track.s)) < 200 && (c.b ?? 0) === k.track.b && near(this.track.place(c.s, c.d, c.b))) this.takeCoin(k, i); });
   }
 
   private takeCoin(k: Kart, i: number): void {
@@ -368,7 +370,7 @@ export class World {
   /** Põe um objeto na pista; `i` é o trecho onde procurar a altura do chão. */
   add(kind: ThingKind, at: { x: number; z: number; i: number; dir: number; owner: number; target: number }): Thing {
     const { x, z, dir, owner, target } = at;
-    const track = this.track.project(x, z, at.i, { i: at.i, s: 0, d: 0, y: 0, w: 0, fall: false }, 10);
+    const track = this.track.project(x, z, at.i, noTrack(at.i), 10);
     const speed = kind === 'oil' || kind === 'bomb' ? 0 : C.SHOT[kind];
     const e: Thing = { id: this.nextThing++, kind, owner, x, y: track.y, z, dir, speed, track, age: 0, bounces: 0, target, left: 0 };
     this.things.push(e);
@@ -395,8 +397,8 @@ export class World {
   }
 
   private wave(k: Kart): void {
-    this.things = this.things.filter((e) => Math.hypot(e.x - k.x, e.z - k.z) > WAVE);
-    for (const o of this.karts) if (o !== k && Math.hypot(o.x - k.x, o.z - k.z) < WAVE) this.hit(o, 'wave', k.id);
+    this.things = this.things.filter((e) => Math.hypot(e.x - k.x, e.z - k.z) > WAVE || Math.abs(e.y - k.y) > FLOOR);
+    for (const o of this.karts) if (o !== k && Math.hypot(o.x - k.x, o.z - k.z) < WAVE && Math.abs(o.y - k.y) < FLOOR) this.hit(o, 'wave', k.id);
   }
 
   private storm(k: Kart): void {
@@ -429,7 +431,9 @@ export class World {
       e.x += Math.sin(e.dir) * e.speed;
       e.z += Math.cos(e.dir) * e.speed;
       track.project(e.x, e.z, e.track.i, e.track);
-      const over = Math.abs(e.track.d) - e.track.w / 2 - (e.track.fall ? 0 : VERGE);
+      // O que rola cai no vão de voo; o Caçador atravessa.
+      if (track.at(e.track.i).air && e.kind !== 'hunter') return false;
+      const over = Math.abs(e.track.d) - e.track.w / 2 - e.track.verge;
       if (over > 0) {
         if (e.track.fall || e.kind === 'hunter' || ++e.bounces > 5) return false;
         const p = track.at(e.track.i);
@@ -440,6 +444,7 @@ export class World {
       e.y = e.track.y;
       if (e.age > (e.kind === 'fire' ? 150 : 720)) return false;
     }
+    if (!e.speed && e.age > BOMB_FLIGHT && track.at(e.track.i).air) return false;
     if (e.kind === 'bomb' && e.age > 150) { this.explode(e); return false; }
 
     // A bomba jogada para a frente voa meio segundo antes de tocar o chão.
@@ -458,7 +463,7 @@ export class World {
     }
     // Discos destroem óleo e outros discos.
     if (e.speed > 0) {
-      const other = this.things.find((o) => o !== e && o.age >= 0 && !(o.kind === 'fire' && e.kind === 'fire') && o.kind !== 'wasp' && Math.hypot(o.x - e.x, o.z - e.z) < 24);
+      const other = this.things.find((o) => o !== e && o.age >= 0 && !(o.kind === 'fire' && e.kind === 'fire') && o.kind !== 'wasp' && Math.abs(o.y - e.y) < 30 && Math.hypot(o.x - e.x, o.z - e.z) < 24);
       if (other) { other.age = -Infinity; if (other.kind === 'bomb') this.explode(other); return false; }
     }
     return e.age > -Infinity;
@@ -479,22 +484,22 @@ export class World {
     e.z += Math.cos(e.dir) * e.speed;
     this.track.project(e.x, e.z, e.track.i, e.track);
     // No muro, dá meia-volta.
-    if (!e.track.fall && Math.abs(e.track.d) > e.track.w / 2 + VERGE) e.bounces = 1;
+    if (!e.track.fall && Math.abs(e.track.d) > e.track.w / 2 + e.track.verge) e.bounces = 1;
     e.y = e.track.y;
     for (const k of this.karts) {
       if (k === o || k.ghost > 0 || k.respawn > 0 || Math.hypot(k.x - e.x, k.z - e.z) > C.RING.reach || Math.abs(k.y - e.y) > 30) continue;
       if (this.guard(k, e.x, e.z)) { e.bounces = 1; continue; }
       if (Math.hypot(k.x - e.x, k.z - e.z) < THING_RADIUS) this.hit(k, 'disc', e.owner);
     }
-    for (const q of this.things) if (q.speed < 20 && q.kind !== 'bomb' && q.kind !== 'boomerang' && Math.hypot(q.x - e.x, q.z - e.z) < 26) q.age = -Infinity;
+    for (const q of this.things) if (q.speed < 20 && q.kind !== 'bomb' && q.kind !== 'boomerang' && Math.abs(q.y - e.y) < 30 && Math.hypot(q.x - e.x, q.z - e.z) < 26) q.age = -Infinity;
     return true;
   }
 
   private home(e: Thing): void {
     const k = this.karts[e.target]!;
-    const close = Math.hypot(k.x - e.x, k.z - e.z) < C.SHOT.lock;
+    const close = Math.hypot(k.x - e.x, k.z - e.z) < C.SHOT.lock && Math.abs(k.y - e.y) < FLOOR;
     e.speed = close ? C.SHOT.hunterLocked : C.SHOT.hunter;
-    const p = close ? k : this.track.place(e.track.s + 200, 0);
+    const p = close ? k : this.track.ahead(e.track.s, 200, 0, e.track.b);
     e.dir = wrapAngle(e.dir + Math.max(-0.09, Math.min(0.09, wrapAngle(Math.atan2(p.x - e.x, p.z - e.z) - e.dir))));
   }
 
@@ -503,7 +508,7 @@ export class World {
     if (!lead || e.age > 1800) return false;
     e.target = lead.id;
     const gap = Math.hypot(lead.x - e.x, lead.z - e.z);
-    const p = gap < 500 ? lead : this.track.place(e.track.s + 260, 0);
+    const p = gap < 500 && Math.abs(lead.y - e.y) < 2 * FLOOR ? lead : this.track.ahead(e.track.s, 260, 0, e.track.b);
     e.dir = Math.atan2(p.x - e.x, p.z - e.z);
     const speed = Math.min(gap < C.SHOT.lock ? C.SHOT.waspLocked : e.speed, gap);
     e.x += Math.sin(e.dir) * speed;
@@ -521,7 +526,7 @@ export class World {
 
   private explode(e: { owner: number; x: number; y: number; z: number }): void {
     this.events.push({ type: 'explode', kart: e.owner, value: 0, x: e.x, y: e.y, z: e.z });
-    for (const k of this.karts) if (Math.hypot(k.x - e.x, k.z - e.z) < BLAST) this.hit(k, 'blast', e.owner);
+    for (const k of this.karts) if (Math.hypot(k.x - e.x, k.z - e.z) < BLAST && Math.abs(k.y - e.y) < FLOOR) this.hit(k, 'blast', e.owner);
   }
 
   private rank(): void {

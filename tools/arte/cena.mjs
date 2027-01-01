@@ -1,4 +1,5 @@
 // Fotografa o jogo em pontos da pista. Uso: node tools/arte/cena.mjs pasta nome:fração:desvio:velocidade[:código] ...
+// PISTA=1 no ambiente escolhe a pista pelo número.
 // O código, opcional, roda com k = kart do jogador e w = mundo.
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
@@ -10,6 +11,7 @@ const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=d3d11',
 try {
   const p = await b.newPage({ viewport: { width: 1600, height: 900 } });
   p.on('pageerror', (e) => console.error(String(e))); p.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.error(m.text().slice(0, 1500)); });
+  await p.addInitScript((n) => localStorage.setItem('kart', JSON.stringify({ track: n })), +(process.env.PISTA ?? 0));
   await p.goto(`http://localhost:${srv.config.server.port}/`);
   await p.waitForFunction(() => window.__kart, null, { timeout: 40000 });
   await p.waitForTimeout(600);
@@ -21,7 +23,7 @@ try {
     if (s !== '') await p.evaluate(([s, d, speed, cod]) => {
       const { me: k, world: w } = window.__kart.race, q = w.track.place(s * w.track.length, d);
       Object.assign(k, { x: q.x, y: q.y, z: q.z, yaw: q.heading, dir: q.heading, speed, prog: s * w.track.length, stop: 0, safe: 0, drift: 0, charge: 0, boost: 0, respawn: 0 });
-      w.track.project(q.x, q.z, q.i, k.track);
+      k.glide = k.launched = false; k.grounded = true; w.track.project(q.x, q.z, q.i, k.track);
       if (cod) new Function('k', 'w', cod)(k, w);
     }, [+s, +d, +v, cod.join(':')]);
     await p.waitForTimeout(450);
