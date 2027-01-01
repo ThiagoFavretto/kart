@@ -219,7 +219,7 @@ export class World {
     const lead = Math.max(...this.karts.filter((o) => o.finish === null).map((o) => o.prog), k.prog);
     const item = rollItem(
       { distance: lead - k.prog, idle: k.speed < 1, other: k.slots[1 - free]?.item ?? null, rareLocked: this.rareLock > 0, plantOut: this.karts.some((o) => o.plant > 0 || o.slots.some((s) => s?.item === 'plant')),
-        ghostOut: this.karts.some((o) => o.ghost > 0 || o.slots.some((s) => s?.item === 'ghost')), bot: k.control === 'bot' },
+        ghostOut: this.karts.some((o) => o.ghost > 0 || o.slots.some((s) => s?.item === 'ghost')) },
       () => this.random(),
     );
     k.slots[free] = { item, n: full(item), roll: C.ROLL_FRAMES };
@@ -310,8 +310,7 @@ export class World {
         if (!o) continue;
         this.spend(k, slot, i);
         const item = list[i]!;
-        if (item === 'bomb') this.explode({ owner: k.id, x, z, y: k.y });
-        else if (!HOLDABLE.has(item)) { takeGift(o, item); this.hitInfo.item = item; this.emit('gift', o); }
+        if (!HOLDABLE.has(item)) { takeGift(o, item); this.hitInfo.item = item; this.emit('gift', o); }
         // F33: dois escudos se gastam juntos.
         else if (!this.guard(o, x, z)) this.hit(o, item === 'banana' ? 'banana' : 'disc', k.id);
       }
@@ -370,7 +369,11 @@ export class World {
     const P = C.PLANT;
     if (k.bite > 0) k.bite--;
     if (k.stop > 0 || k.respawn > 0) return;
-    if (k.bite <= (down ? P.auto - P.again : 0)) {
+    const x = k.x + Math.sin(k.yaw) * P.reach, z = k.z + Math.cos(k.yaw) * P.reach;
+    const near = (o: { x: number; z: number }) => Math.hypot(o.x - x, o.z - z) < P.radius;
+    const prey = this.karts.filter((o) => o !== k && o.respawn <= 0 && o.ghost <= 0 && Math.abs(o.y - k.y) < 40 && near(o));
+    // Dá o bote sozinha em quem chega perto (decisão nossa), no botão, ou de tempos em tempos (F26).
+    if (k.bite <= (down || prey.some((o) => !isInvincible(o)) ? P.auto - P.again : 0)) {
       k.bite = P.auto;
       k.plant = Math.max(1, k.plant - P.cost);
       // F1: o impulso da mordida usa os números do mini-turbo.
@@ -379,9 +382,7 @@ export class World {
       this.emit('bite', k);
     }
     if (!this.authority || k.bite <= P.auto - P.open) return;
-    const x = k.x + Math.sin(k.yaw) * P.reach, z = k.z + Math.cos(k.yaw) * P.reach;
-    const near = (o: { x: number; z: number }) => Math.hypot(o.x - x, o.z - z) < P.radius;
-    for (const o of this.karts) if (o !== k && o.respawn <= 0 && Math.abs(o.y - k.y) < 30 && near(o)) this.hit(o, 'plant', k.id);
+    for (const o of prey) this.hit(o, 'plant', k.id);
     this.things = this.things.filter((e) => e.kind === 'blue' || !near(e));
     this.track.coins.forEach((c, i) => { if (this.coins[i]! <= 0 && Math.abs(this.track.delta(c.s, k.track.s)) < 200 && (c.b ?? 0) === k.track.b && near(this.track.place(c.s, c.d, c.b))) this.takeCoin(k, i); });
   }
@@ -594,7 +595,7 @@ export class World {
   }
 
   private rank(): void {
-    const goal = C.LAPS * this.track.length;
+    const goal = this.track.laps * this.track.length;
     for (const k of this.karts) {
       if (k.finish === null && k.prog >= goal && !this.endless) {
         k.finish = this.t;
@@ -613,7 +614,7 @@ export class World {
   rescue(k: Kart): void { rescue(k, this.track); }
 }
 
-export const lapOf = (k: Kart, track: Track) => Math.max(1, Math.min(C.LAPS, Math.floor(k.prog / track.length) + 1));
+export const lapOf = (k: Kart, track: Track) => Math.max(1, Math.min(track.laps, Math.floor(k.prog / track.length) + 1));
 
 function mass(k: Kart): number {
   const lv = statsOf(k).weight;

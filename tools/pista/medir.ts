@@ -15,8 +15,8 @@ while (!w.ended && w.t < 60 * 60 * 8) {
   for (const e of w.events) { if (e.type === 'hit' && e.value === -1) golpes[e.hit!] = (golpes[e.hit!] ?? 0) + 1; conta[e.type] = (conta[e.type] ?? 0) + 1; if (e.type === 'fall') quedas.push(`k${e.kart}@${(w.karts[e.kart]!.track.s / track.length).toFixed(3)}`); }
   w.events.length = 0;
 }
-console.log('chegada (s):', w.karts.map((k) => (k.finish === null ? '-' : (k.finish / 60).toFixed(1))).join(' '), '| volta média', (Math.min(...w.karts.map((k) => k.finish ?? 1e9)) / 180).toFixed(1));
-console.log('voo por volta (s):', (voo.reduce((a, b) => a + b) / 60 / 36).toFixed(1), '| karts em cada desvio:', track.lanes.slice(1).map((_, i) => [...lados].filter((q) => q.startsWith(`${i + 1}:`)).length).join(', '));
+console.log('chegada (s):', w.karts.map((k) => (k.finish === null ? '-' : (k.finish / 60).toFixed(1))).join(' '), '| volta média', (Math.min(...w.karts.map((k) => k.finish ?? 1e9)) / 60 / track.laps).toFixed(1));
+console.log('voo por volta (s):', (voo.reduce((a, b) => a + b) / 60 / 12 / track.laps).toFixed(1), '| karts em cada desvio:', track.lanes.slice(1).map((_, i) => [...lados].filter((q) => q.startsWith(`${i + 1}:`)).length).join(', '));
 console.log('eventos:', JSON.stringify(conta));
 console.log('golpes dos perigos:', JSON.stringify(golpes));
 console.log('quedas:', quedas.slice(0, 30).join(' '));

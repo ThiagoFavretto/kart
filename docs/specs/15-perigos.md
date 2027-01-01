@@ -15,7 +15,7 @@ Ficam de fora: pista que desmorona a cada volta (Grumble Volcano) e plataforma q
 - [x] A posição de cada perigo depende só do relógio da corrida: é igual em todos os computadores. Online, a diferença entre duas telas é só a diferença de atraso de rede entre elas.
 - [x] Online, o golpe vale pelo que o jogador via na tela, mesmo com atraso de rede.
 - [x] Todo perigo avisa antes: tremor, bolhas ou sombra.
-- [x] Prisma, Foguete e Fantasma passam ilesos.
+- [x] Estrela, Foguete e Fantasma passam ilesos.
 - [x] Os adversários desviam ou freiam; alguns erram, mas todos terminam.
 - [x] Ninguém fica preso.
 ## Como testar

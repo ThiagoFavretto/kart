@@ -1,6 +1,6 @@
-import { DRIVERS, FIRE_FRAMES, FPS, GHOST_FRAMES, GOLD_FRAMES, LAPS, PLANT, STAR_FRAMES, STAR_POWER } from '../sim/constants.ts';
-import { count, ITEM_LABEL, ITEMS, RING } from '../sim/items.ts';
-import { type Kart, ringFront } from '../sim/kart.ts';
+import { DRIVERS, FIRE_FRAMES, FPS, GHOST_FRAMES, GOLD_FRAMES, PLANT, STAR_FRAMES, STAR_POWER } from '../sim/constants.ts';
+import { count, ITEM_LABEL, ITEMS } from '../sim/items.ts';
+import { type Kart } from '../sim/kart.ts';
 import type { Track } from '../sim/track.ts';
 import { lapOf, type Threat, type World } from '../sim/world.ts';
 import { FACES, ICONS } from './icons.ts';
@@ -62,11 +62,11 @@ export class Hud {
       void $('place').offsetWidth;
       $('place').classList.add('up');
     });
-    this.set('lap', `Volta ${lapOf(me, world.track)}/${LAPS}`, (v) => { $('lap').textContent = v; });
+    this.set('lap', `Volta ${lapOf(me, world.track)}/${world.track.laps}`, (v) => { $('lap').textContent = v; });
     this.set('coins', String(me.coins), (v) => { $('coins').textContent = v; });
     me.slots.forEach((s, i) => {
       const rolling = s && s.roll > 0;
-      const item = s ? (rolling ? ITEMS[Math.floor(this.frame / 5 + i * 3) % ITEMS.length]! : s.out && s.item === 'eight' ? RING.eight![ringFront(s, world.t)]! : s.item) : null, left = s ? count(s.n) : 0;
+      const item = s ? (rolling ? ITEMS[Math.floor(this.frame / 5 + i * 3) % ITEMS.length]! : s.item) : null, left = s ? count(s.n) : 0;
       this.set(`slot${i}`, item ? `${item}${rolling ? '' : `!${left}`}` : '', () => {
         const el = $('slots').children[i]!;
         // Conteúdo fixo do próprio jogo, sem texto de jogadores.

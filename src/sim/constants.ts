@@ -59,7 +59,7 @@ export const RING = { radius: 42, spin: 0.062, cover: 1.06, reach: 56, touch: 30
 export const FIRE_FRAMES = 10 * FPS; // F25, valor do Mario Kart 7
 export const FIRE_SHOTS = 10; // F25, valor do Mario Kart 7
 /** F26: morde sozinha de tempos em tempos, mais rápido com o botão, e cada mordida gasta o tempo dela. Quadros e alcance: decisão nossa. */
-export const PLANT = { frames: 480, auto: 100, again: 28, cost: 24, open: 10, reach: 52, radius: 46 };
+export const PLANT = { frames: 480, auto: 100, again: 28, cost: 24, open: 24, reach: 75, radius: 72 };
 export const GOLD_FRAMES = 450;
 
 /** Largada: F7. Quadros em relação ao "JÁ". */

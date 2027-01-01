@@ -1,7 +1,7 @@
 import * as C from './constants.ts';
 import { type Item, RING } from './items.ts';
 import { bodies, pose, SLAB } from './perigos.ts';
-import { BASE, noTrack, type Projection, type Track, wrapAngle } from './track.ts';
+import { HOOP, BASE, noTrack, type Projection, type Track, wrapAngle } from './track.ts';
 
 export interface Input {
   /** -1 a 1; positivo = esquerda. */
@@ -129,11 +129,9 @@ export function ringFront(slot: Slot, t: number): number {
 }
 /** Um impulso de item ou de placa limpa a tinta (F37). */
 export const wash = (k: Kart) => { k.ink = Math.min(k.ink, 15); };
-/** Efeito de encostar no anel de outro kart (F35, F40). */
+/** Efeito de encostar no anel de outro kart (F35). */
 export function takeGift(k: Kart, item: Item): void {
   if (item === 'turbo') { giveBoost(k, C.ITEM_BOOST.frames, C.ITEM_BOOST.power, C.ITEM_BOOST.accel); wash(k); }
-  else if (item === 'coin') k.coins = Math.min(C.MAX_COINS, k.coins + 2);
-  else if (item === 'star') k.star = C.STAR_FRAMES;
   else if (item === 'squid') k.ink = C.INK_FRAMES;
 }
 
@@ -415,11 +413,18 @@ function wall(k: Kart, track: Track, over: number, emit: Emit): void {
 }
 
 function collectPads(k: Kart, track: Track, emit: Emit): void {
+  if (k.glide) for (const h of track.hoops) {
+    // Folga de um passo para cada lado, para ninguém atravessar sem contar.
+    if ((h.b ?? 0) !== k.track.b || Math.abs(track.delta(h.s, k.track.s)) > 14 || Math.hypot(k.track.d - h.d, k.y + 20 - h.y) > HOOP || k.boost >= C.PAD_BOOST.frames - 15) continue;
+    emit('pad', k);
+    giveBoost(k, C.PAD_BOOST.frames, C.PAD_BOOST.power, C.PAD_BOOST.accel);
+  }
   if (!k.grounded || k.stop > 0) return;
   for (const p of track.pads) {
     if ((p.b ?? 0) !== k.track.b) continue;
     const a = track.delta(p.s, k.track.s);
     if (a < 0 || a > p.len || Math.abs(k.track.d - p.d) > p.w / 2) continue;
+    if (p.spring) { if (k.speed > 2) { Object.assign(k, { grounded: false, launched: true, trick: false, vy: SLAB.jump }); emit('lift', k); } return; }
     if (k.boost < C.PAD_BOOST.frames - 15) emit('pad', k);
     wash(k);
     giveBoost(k, C.PAD_BOOST.frames, C.PAD_BOOST.power, C.PAD_BOOST.accel);

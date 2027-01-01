@@ -33,7 +33,7 @@ export interface KartModel {
   rocket: THREE.Mesh;
   /** Asa do voo e hélice da água. */
   glider: THREE.Mesh; prop: THREE.Mesh;
-  /** O brilho próprio deste material serve ao Prisma. */
+  /** O brilho próprio deste material serve à Estrela. */
   tint: THREE.MeshStandardMaterial;
   shadow: THREE.Mesh;
   detail(far: boolean): void;
@@ -103,27 +103,30 @@ export function kartModel(driver: number): KartModel {
 }
 
 /** Planta do nariz do kart: caule, folhas e duas mandíbulas que abrem e fecham. Dioneia própria. */
-export function plantModel(): { root: THREE.Group; head: THREE.Group; upper: THREE.Group; lower: THREE.Group } {
+export function plantModel(): { root: THREE.Group; head: THREE.Group; upper: THREE.Group; lower: THREE.Group; neck: THREE.Mesh } {
   const root = new THREE.Group(), head = new THREE.Group(), upper = new THREE.Group(), lower = new THREE.Group();
   root.add(peca('i_planta.base'), head);
   upper.add(peca('i_planta.cima'));
   lower.add(peca('i_planta.baixo'));
   head.add(upper, lower);
   head.position.set(0, 0.72, 0.05);
-  return { root, head, upper, lower };
+  // Pescoço que estica no bote.
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1, 12).translate(0, 0.5, 0).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x3f9a3a, roughness: 0.5 }));
+  neck.position.set(0, 0.66, 0.05); neck.castShadow = true;
+  root.add(neck);
+  return { root, head, upper, lower, neck };
 }
 
 const THING: Record<ThingKind, string> = { banana: 'i_banana', disc: 'i_verde', hunter: 'i_vermelho', bomb: 'i_bomba', blue: 'i_azul', fire: 'i_fogo', boomerang: 'i_bumerangue' };
 /** Peças que giram em volta do kart ou aparecem na mão. */
-const PIECE: Partial<Record<Item, string>> = { ...THING, turbo: 'i_turbo', gold: 'i_ouro', coin: 'i_moeda', star: 'i_prisma', squid: 'i_lula', ghost: 'i_fantasma', storm: 'i_apagao', wave: 'i_onda', rocket: 'i_foguete' };
+const PIECE: Partial<Record<Item, string>> = { ...THING, turbo: 'i_turbo', gold: 'i_ouro', coin: 'i_moeda', star: 'i_estrela', squid: 'i_lula', ghost: 'i_fantasma', storm: 'i_apagao', wave: 'i_onda', rocket: 'i_foguete' };
 export function itemModel(item: Item): THREE.Mesh { return peca(`${PIECE[item]!}.tudo`); }
 /** Item na mão do piloto: peça única, centrada e com o mesmo tamanho para todos. */
 export function handModel(item: Item): THREE.Group {
   const g = new THREE.Group(), dentro = new THREE.Group(), anel = RING[item];
   if (item === 'plant') dentro.add(plantModel().root);
-  else if (item === 'eight') anel!.forEach((p, i) => { const m = itemModel(p), a = (i * Math.PI) / 4; m.position.set(Math.sin(a) * 1.3, 0, Math.cos(a) * 1.3); m.scale.setScalar(0.75); dentro.add(m); });
   else dentro.add(itemModel(anel?.[0] ?? item));
-  const caixa = new THREE.Box3().setFromObject(dentro), e = caixa.getBoundingSphere(new THREE.Sphere()), s = (item === 'eight' ? 0.44 : 0.36) / e.radius;
+  const caixa = new THREE.Box3().setFromObject(dentro), e = caixa.getBoundingSphere(new THREE.Sphere()), s = 0.36 / e.radius;
   dentro.scale.setScalar(s);
   // A base do item encosta na palma.
   dentro.position.copy(e.center).multiplyScalar(-s).y = -caixa.min.y * s - 0.03;

@@ -1,4 +1,4 @@
-import { LAPS, topSpeed } from '../sim/constants.ts';
+import { topSpeed } from '../sim/constants.ts';
 import type { GameEvent, ThingKind, World } from '../sim/world.ts';
 import type { Item } from '../sim/items.ts';
 import { type Kart, statsOf } from '../sim/kart.ts';
@@ -119,7 +119,7 @@ export class Sound {
     if (k.place >= this.place || world.t < 120) { if (k.place > this.place || world.t < 120) this.place = k.place; this.placeFor = 0; }
     else if (!paused && (this.placeFor += dt) > 0.5) { this.place = k.place; this.placeFor = 0; if (k.finish === null) this.say(k.id, k.driver, 'passa', 1, 0); }
     if (paused) this.music?.hold();
-    else this.music?.play(k.finish === null && k.prog > world.track.length * (LAPS - 1));
+    else this.music?.play(k.finish === null && k.prog > world.track.length * (world.track.laps - 1));
   }
 
   /** Sons contínuos no lugar de quem os faz: objetos na pista e motores vizinhos, os seis mais altos. */

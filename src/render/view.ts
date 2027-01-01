@@ -234,7 +234,9 @@ export class View {
       // Bote: estica para a frente de boca aberta e fecha no fim.
       plant.bite = Math.max(0, plant.bite - dt * 3.2);
       const b = plant.bite, lunge = Math.sin(b * Math.PI), open = b > 0.45 ? 0.95 : b > 0 ? 0.06 : 0.28 + Math.sin(this.time * 5 + i) * 0.1;
-      plant.head.position.set(0, 0.78 - lunge * 0.2, 0.02 + lunge * 1.1);
+      plant.head.position.set(0, 0.78 - lunge * 0.2, 0.02 + lunge * 2.1);
+      plant.neck.lookAt(plant.head.getWorldPosition(new THREE.Vector3()));
+      plant.neck.scale.z = 0.01 + plant.neck.position.distanceTo(plant.head.position);
       plant.upper.rotation.x = -open;
       plant.lower.rotation.x = open * 0.7;
     }
@@ -291,7 +293,7 @@ export class View {
     }
     const grow = Math.min(1, (this.time - ((palma.userData.born as number | undefined) ?? 0)) / 0.18);
     palma.scale.setScalar(a > 0 ? a < 0.55 ? 1 + a * 0.9 : Math.max(0.01, 1.5 * (1 - (a - 0.55) / 0.3)) : 0.2 + 0.8 * grow * (1.7 - 0.7 * grow));
-    palma.rotation.y = a > 0 ? a * 14 : show === 'eight' ? this.time * 3 : 0.35;
+    palma.rotation.y = a > 0 ? a * 14 : 0.35;
   }
   /** Gestos disparados pelos acontecimentos da corrida. */
   private gesture(e: GameEvent): void {

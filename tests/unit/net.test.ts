@@ -17,7 +17,7 @@ it('estado geral vai e volta', () => {
   const w = new World(track, Array.from({ length: 12 }, (_, i) => ({ name: '', driver: i % 6, control: 'bot' as const })), 3);
   for (let i = 0; i < 2200; i++) w.step();
   w.karts[4]!.slots = [{ item: 'turbo3', n: 2, roll: 0 }, { item: 'coin', n: 1, roll: 90 }];
-  w.karts[5]!.slots = [{ item: 'eight', n: 0b10110101, roll: 0, out: true }, null];
+  w.karts[5]!.slots = [{ item: 'disc3', n: 0b101, roll: 0, out: true }, null];
   Object.assign(w.karts[6]!, { ghost: 9, ink: 0 }); Object.assign(w.karts[7]!, { ghost: 0, ink: 9 });
   w.boxes[3] = 10;
   Object.assign(w.karts[2]!, { plant: 50, fire: 0 });
@@ -157,21 +157,18 @@ describe('sala', () => {
     r.step(); r.step();
     expect(k.coins).toBe(2);
   });
-  it('no Carrossel vale a peça que o jogador viu à frente', () => {
-    const r = new Room('ABCD'), a = player(1);
-    r.join(a.p); r.start(a.p, 1, 5);
+  it('a planta de quem joga de longe derruba quem está à frente', () => {
+    const r = new Room('ABCD'), a = player(1), b = player(2);
+    r.join(a.p); r.join(b.p); r.start(a.p, 1, 5);
     while (r.world!.t < 1) r.step();
-    const k = r.world!.karts.find((x) => x.control === 'remote')!;
-    k.slots[0] = { item: 'eight', n: 255, roll: 0, out: true };
-    const v = new DataView(encodeState(k, true));
-    r.state(a.p, { ...decodeState(v)!, pick: 0 });
-    r.step();
-    expect(k.coins).toBe(2);
-    expect(k.slots[0]!.n).toBe(0b11111110);
-    r.state(a.p, { ...decodeState(v)!, item: false }); r.step();
-    // Peça que já saiu não vale: o servidor usa a que está à frente.
-    r.state(a.p, { ...decodeState(v)!, pick: 0 }); r.step();
-    expect(k.slots[0]!.n.toString(2).replaceAll('0', '')).toBe('111111');
+    const w = r.world!, [k, o] = w.karts.filter((x) => x.control === 'remote') as [World['karts'][number], World['karts'][number]];
+    w.karts.forEach((q, i) => { if (q !== k && q !== o) Object.assign(q, { x: 90000 + i * 500, respawn: 999 }); });
+    for (const [q, s] of [[k, 3000], [o, 3120]] as const) { const p = w.track.place(s, 0); Object.assign(q, { x: p.x, y: p.y, z: p.z, yaw: p.heading, dir: p.heading }); w.track.project(p.x, p.z, p.i, q.track); }
+    k.slots[0] = { item: 'plant', n: 1, roll: 0 };
+    r.state(a.p, decodeState(new DataView(encodeState(k, true)))!);
+    r.step(); r.step();
+    expect(o.stop).toBeGreaterThan(0);
+    expect(b.inbox.some((m) => JSON.stringify(m).includes('"plant"'))).toBe(true);
   });
   it('salto impossível é ignorado', () => {
     const r = new Room('ABCD'), a = player(1);

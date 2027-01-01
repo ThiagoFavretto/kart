@@ -44,7 +44,7 @@ describe('prensa', () => {
     expect(shut.past).toBeLessThan(-60);
     expect(shut.seen).not.toContain('crush');
   });
-  it('o Prisma protege', () => {
+  it('a Estrela protege', () => {
     const w = world(ruinas, when(press, press.period - 10)), k = put(w, press.s, press.d);
     k.star = 200;
     expect(run(w, 30)).not.toContain('crush');

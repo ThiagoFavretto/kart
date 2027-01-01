@@ -16,7 +16,7 @@ Triplo de banana, de casco verde e de casco vermelho; lula; bumerangue; oito de 
 - [x] Lula: tinta na tela de quem está à frente; direção escorrega; impulso de item, placa ou água limpa antes (F37).
 - [x] Fantasma: rouba o item principal de um adversário à frente, sorteado; deixa o usuário invisível e imune, sem perder velocidade na grama; sem alvo, dá um turbo; só um por vez; não rouba oito, planta nem foguete, e o item vem inteiro (F38).
 - [x] Bumerangue: até três lançamentos, para a frente ou para trás; acerta na ida e na volta; volta para a mão se houver espaço, e some se não houver (F39).
-- [x] Oito: moeda, óleo, casco verde, casco vermelho, turbo, bomba, lula e prisma giram juntos; o botão usa o que está mais à frente; quem encosta sofre o efeito (F40).
+- [x] Oito (retirado na spec 20): moeda, óleo, casco verde, casco vermelho, turbo, bomba, lula e prisma giram juntos; o botão usa o que está mais à frente; quem encosta sofre o efeito (F40).
 - [x] Chances de sorteio da tabela de F3. Fantasma: decisão nossa, porque a tabela do Deluxe não foi encontrada.
 - [x] Tudo igual na corrida online, decidido pelo servidor.
 ## Como testar

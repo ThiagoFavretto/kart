@@ -52,13 +52,40 @@ function planta(): Modelo {
   };
 }
 const segp = (x: number, y: number, a: number, b: number, c: number, d: number, r: number) => { const h = Math.max(0, Math.min(1, ((x - a) * (c - a) + (y - b) * (d - b)) / ((c - a) ** 2 + (d - b) ** 2))); return Math.hypot(x - a - (c - a) * h, y - b - (d - b) * h) - r; };
-/** Cilindro de turbo com raio, próprio do jogo. */
-const garrafa = (cor: number, claro: number, raio: number, met = 0.15): Peca[] => {
-  const corpo = une(0.06, cap([0, 0.35, 0], [0, 0.85, 0], 0.33), cil([0, 1.12, 0], 'y', 0.14, 0.13, 0.03));
-  return [peca((_x, y) => mistura(cor, claro, (y - 0.9) * 0.9), corpo, { rug: 0.16, met, h: 0.022 }),
-    peca(0xc3cad6, une(0.03, cil([0, 1.27, 0], 'y', 0.06, 0.17, 0.02), toro([0, 0.12, 0], 'y', 0.24, 0.05), cap([0, 1.3, 0], [0.25, 1.42, 0], 0.05)), { rug: 0.2, met: 1, h: 0.016 }),
-    faixa(raio, corpo, (x, y, z) => Math.max(Math.min(segp(x, y, 0.1, 0.92, -0.1, 0.6, 0.07), segp(x, y, -0.1, 0.6, 0.11, 0.62, 0.055), segp(x, y, 0.11, 0.62, -0.08, 0.26, 0.05)), -z), { rug: 0.25, luz: 0.25, h: 0.014 }, 0.02)];
-};
+/** Cogumelo de chapéu em sino, com verrugas irregulares, saiote no pé e uma folha. Sem rosto: desenho próprio. */
+function cogumelo(ouro: boolean): Peca[] {
+  const sino = inter(0.05, une(0.14, elips([0, 0.72, 0], [0.6, 0.5, 0.6]), cap([0, 0.95, 0], [0, 1.16, 0], 0.2, 0.1)), plano([0, -1, 0], -0.62)), chapeu = une(0.05, sino, toro([0, 0.645, 0], 'y', 0.555, 0.065));
+  const pe = inter(0.03, une(0.05, cap([0, 0.14, 0], [0, 0.6, 0], 0.27, 0.17), elips([0, 0.1, 0], [0.33, 0.14, 0.33])), plano([0, -1, 0], 0)), met = ouro ? { rug: 0.2, met: 0.4, luz: 0.12 } : { rug: 0.22 };
+  const pintas = ([[0.2, 1, 0.35, 0.13], [-0.34, 0.9, 0.3, 0.11], [0.5, 0.78, 0.14, 0.09], [-0.1, 0.76, 0.56, 0.085], [0.36, 0.95, -0.3, 0.12], [-0.3, 0.98, -0.28, 0.13], [-0.56, 0.76, -0.06, 0.09], [0.04, 0.78, -0.57, 0.1], [0.36, 0.74, 0.46, 0.06]] as const).map(([x, y, z, r]) => elips([x, y, z], [r, r * 0.75, r]));
+  return [
+    peca((_x, y) => (ouro ? mistura(0xff9d00, 0xffe27a, (y - 0.62) * 1.5) : mistura(0xb80f1c, 0xff4038, (y - 0.6) * 1.7)), chapeu, { ...met, h: 0.022 }),
+    peca(ouro ? 0xfff6cf : 0xfff3dc, inter(0.015, infla(chapeu, 0.032), une(0.01, ...pintas)), { rug: 0.55, h: 0.014 }),
+    peca((x, _y, z) => mistura(0xe8c48a, 0xfff1cf, 0.5 + 0.5 * Math.sin(Math.atan2(x, z) * 26)), inter(0.02, cil([0, 0.615, 0], 'y', 0.03, 0.53, 0.02), (x, y, z) => 0.1 - Math.hypot(x, z)), { rug: 0.7, h: 0.018 }),
+    peca((_x, y) => mistura(0xe9c995, 0xfff6e2, y * 1.8), pe, { rug: 0.6, h: 0.02 }),
+    peca(ouro ? 0xffc61a : 0xfff6e2, une(0.02, toro([0, 0.43, 0], 'y', 0.23, 0.035), cil([0, 0.46, 0], 'y', 0.025, 0.25, 0.015, 0.2)), { ...(ouro ? OURO : { rug: 0.6 }), h: 0.014 }),
+    ...(ouro ? coroa() : [peca(0x4fb83a, gira(elips([0.36, 0.1, 0.16], [0.24, 0.035, 0.12]), [0, 0.3, 0.35], [0.2, 0.08, 0.1]), { rug: 0.5, h: 0.014 })]),
+  ];
+}
+/** Coroa de ouro com cinco pontas e pedras. */
+function coroa(): Peca[] {
+  const aro = corta(0.02, une(0.03, cil([0, 1.2, 0], 'y', 0.09, 0.27, 0.02, 0.3), roda(5, 'y', cap([0, 1.24, 0.27], [0, 1.52, 0.35], 0.085, 0.02))), cil([0, 1.3, 0], 'y', 0.3, 0.2, 0.02, 0.27));
+  return [
+    peca(0xffd23f, aro, { rug: 0.16, met: 0.5, h: 0.014, luz: 0.15 }), peca(0xffe98a, une(0, toro([0, 1.12, 0], 'y', 0.275, 0.035), roda(5, 'y', esfera([0, 1.54, 0.36], 0.05))), { rug: 0.15, met: 0.5, h: 0.012, luz: 0.15 }),
+    peca(0xe5262b, roda(5, 'y', elips([0, 1.24, 0.35], [0.06, 0.075, 0.04])), { rug: 0.05, h: 0.01, luz: 0.25 }),
+  ];
+}
+/** Estrela de cinco pontas de borda arredondada, mais clara no meio. Sem rosto. */
+function estrela(): Peca[] {
+  const s = Math.PI / 5, R = 0.6, r = 0.33, b = [Math.sin(s) * r, Math.cos(s) * r] as const, l = Math.hypot(b[0], b[1] - R);
+  // Distância exata até a borda, para a quina sair redonda.
+  const chapa: F = (x, y) => {
+    const q = Math.hypot(x, y), a = Math.abs(((((Math.atan2(x, y) + s) % (2 * s)) + 2 * s) % (2 * s)) - s), u = Math.sin(a) * q, v = Math.cos(a) * q;
+    const fora = (u * (R - b[1]) + (v - R) * b[0]) / l;
+    return Math.sign(fora) * segp(u, v, 0, R, b[0], b[1], 0) - 0.07;
+  };
+  const f = move(inter(0.16, chapa, (x, y, z) => Math.abs(z) - 0.27 + Math.hypot(x, y) * 0.14), [0, 0.68, 0]);
+  return [peca((x, y) => mistura(0xfff27a, 0xffa200, Math.hypot(x, y - 0.68) * 1.9 - 0.3), f, { rug: 0.14, met: 0.12, luz: 0.3, h: 0.018, erro: 0.001 })];
+}
 const estrela4 = (c: V, R: number, r: number, t: number): F => (x, y, z) => {
   const a = Math.abs(x - c[0]), b = Math.abs(y - c[1]), u = Math.max(a, b), v = Math.min(a, b), ex = r - R, l = Math.hypot(ex, r);
   const d = ((u - R) * r - v * ex) / l, w = Math.abs(z - c[2]) - t * (1 + Math.min(0, d) * -3);
@@ -144,8 +171,7 @@ export const itens = (): Record<string, Modelo> => {
       peca((_x, _y, z) => mistura(0xff8f12, 0xe82a04, (0.1 - z) * 1.3), une(0.08, toro([0, 0.5, -0.03], 'z', 0.27, 0.075), ...[0, 1, 2, 3, 4, 5].map((i) => { const a = (i * Math.PI) / 3, s = Math.sin(a), c = Math.cos(a), l = i % 2 ? 0.75 : 1.02; return tubo([[s * 0.26, 0.5 + c * 0.26, -0.03], [s * 0.27, 0.5 + c * 0.27, -0.35], [s * 0.1, 0.5 + c * 0.1, -l]], [0.12, 0.1, 0.006]); })), { luz: 0.85, h: 0.02 }),
     ] },
     i_planta: planta(), i_lula: { tudo: lula() }, i_fantasma: { tudo: fantasma() }, i_bumerangue: { tudo: bumerangue() },
-    i_turbo: { tudo: garrafa(0x1fa3ff, 0xeaf6ff, 0xffc61a) }, i_ouro: { tudo: garrafa(0xffb400, 0xfff1b0, 0xe5262b, 0.6) },
-    i_prisma: { tudo: [peca((x, y, z) => mistura(mistura(0xff5fa2, 0x52e0ff, 0.5 + 0.5 * Math.sin(x * 5 + z * 3)), 0xfff07a, 0.5 + 0.5 * Math.sin(y * 6 + x * 2)), inter(0.012, ...[0, 1, 2, 3, 4, 5].flatMap((i): F[] => { const a = (i * Math.PI) / 3, c = Math.cos(a), n = Math.sin(a); return [plano([c, 0.62, n], 0.82), plano([c, -0.5, n], 0.02)]; }), plano([0, 1, 0], 1.12)), { rug: 0.06, luz: 0.3, h: 0.022, erro: 0.001 })] },
+    i_turbo: { tudo: cogumelo(false) }, i_ouro: { tudo: cogumelo(true) }, i_estrela: { tudo: estrela() },
     i_apagao: { tudo: [
       peca((_x, y) => mistura(0x4b4f78, 0xa9b2dc, y - 0.35), une(0.12, esfera([0, 0.95, 0], 0.42), esfera([0.42, 0.85, 0], 0.3), esfera([-0.42, 0.85, 0], 0.32), esfera([0.2, 1.12, 0.05], 0.28), esfera([0, 0.8, 0.2], 0.3)), { rug: 0.8, h: 0.026 }),
       peca(0xffe14d, inter(0.02, (x, y) => Math.min(segp(x, y, 0.14, 0.75, -0.1, 0.38, 0.09), segp(x, y, -0.1, 0.38, 0.12, 0.4, 0.07), segp(x, y, 0.12, 0.4, -0.1, -0.02, 0.07)), (_x, _y, z) => Math.abs(z - 0.25) - 0.06), { rug: 0.25, luz: 0.5, h: 0.018 })] },

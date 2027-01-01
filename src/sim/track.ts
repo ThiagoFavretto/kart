@@ -1,3 +1,4 @@
+import { LAPS } from './constants.ts';
 import type { Hazard, HazardDef } from './perigos.ts';
 
 /** Pista fechada definida por pontos, com desvios opcionais; amostras regulares dão posição, direção e largura. */
@@ -15,12 +16,17 @@ export interface ControlPoint {
 }
 interface On { b?: number }
 export interface Ramp extends On { s: number; d: number; w: number; len: number; h: number; glide?: boolean }
-export interface Pad extends On { s: number; d: number; w: number; len: number }
+/** `spring`: tambor que joga o kart para cima, em vez de empurrar. */
+export interface Pad extends On { s: number; d: number; w: number; len: number; spring?: boolean }
+/** Argola no ar: quem passa voando por dentro ganha impulso. `y` é a altura do centro, na unidade dos pontos. */
+export interface Hoop extends On { s: number; d: number; y: number }
+/** Raio da argola: decisão nossa. */
+export const HOOP = 130;
 export interface Spot extends On { s: number; d: number }
 export interface Box extends Spot { double?: boolean }
 /** `rough` avisa o computador de que o desvio tem terreno ruim. Desvio que sai da pista em `from` e volta em `to`; `b`, no resto da pista, é a posição dele nesta lista, a partir de 1. */
 export interface BranchDef { from: number; to: number; points: ControlPoint[]; rough?: boolean }
-export type Theme = 'campo' | 'canion' | 'fogo' | 'ruinas';
+export type Theme = 'campo' | 'canion' | 'fogo' | 'ruinas' | 'ilhas';
 export interface TrackDef {
   name: string;
   theme: Theme;
@@ -28,6 +34,8 @@ export interface TrackDef {
   /** Com byPoint, toda posição `at`, `from` e `to` é o número do ponto (3,5 = meio do caminho entre o 3 e o 4); sem, é a fração da volta. */
   byPoint?: boolean;
   branches?: BranchDef[];
+  /** Voltas da corrida; sem isto, `LAPS`. */
+  laps?: number;
   /** Altura da superfície do lago, na mesma unidade dos pontos. */
   water?: number;
   /** Altura da lava, só para o desenho: quem cai nela volta para a pista. */
@@ -35,6 +43,7 @@ export interface TrackDef {
   hazards?: HazardDef[];
   ramps: (Omit<Ramp, 's'> & { at: number })[];
   pads: (Omit<Pad, 's'> & { at: number })[];
+  hoops?: (Omit<Hoop, 's'> & { at: number })[];
   boxes: { at: number; d: number[]; double?: number[]; b?: number }[];
   coins: { at: number; d: number; n: number; gap: number; b?: number }[];
 }
@@ -63,16 +72,19 @@ export class Track {
   /** Amostras da pista principal. */
   readonly samples: Sample[];
   readonly lanes: Lane[] = [];
+  readonly laps: number;
   readonly length: number;
   readonly step: number;
   readonly ramps: Ramp[];
   readonly pads: Pad[];
+  readonly hoops: Hoop[];
   readonly boxes: Box[] = [];
   readonly coins: Spot[] = [];
 
   constructor(def: TrackDef) {
     this.name = def.name;
     this.theme = def.theme;
+    this.laps = def.laps ?? LAPS;
     this.water = def.water ?? null;
     this.lava = def.lava ?? null;
     const fine = curve(def.points, true), main = this.sample(fine, true);
@@ -89,6 +101,7 @@ export class Track {
 
     this.ramps = def.ramps.map(({ at, ...r }) => ({ ...r, s: s(at) }));
     this.pads = def.pads.map(({ at, ...p }) => ({ ...p, s: s(at) }));
+    this.hoops = (def.hoops ?? []).map(({ at, ...h }) => ({ ...h, s: s(at) }));
     for (const row of def.boxes) for (const d of row.d) this.boxes.push({ s: s(row.at), d, double: row.double?.includes(d), b: row.b });
     this.hazards = (def.hazards ?? []).map((h, id) => ({ ...h, id, s: s(h.at), span: 'to' in h ? this.delta(s(h.at), s(h.to)) : 0 }));
     for (const c of def.coins) for (let k = 0; k < c.n; k++) this.coins.push({ s: this.wrap(s(c.at) + k * c.gap), d: c.d, b: c.b });

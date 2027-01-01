@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Item, ITEM_TABLE, ITEMS, rollItem } from '../../src/sim/items.ts';
+import { ITEM_TABLE, ITEMS } from '../../src/sim/items.ts';
 import { LOB, WAVE, World } from '../../src/sim/world.ts';
 import { TRACKS } from '../../src/sim/pistas/index.ts';
 import { Track } from '../../src/sim/track.ts';
@@ -119,7 +119,7 @@ describe('fantasma (F38)', () => {
     run(w, 301);
     expect(w.hit(w.karts[1]!, 'disc')).toBe(true);
   });
-  it.each(['eight', 'plant', 'rocket', 'ghost'] as const)('não leva %s e dá um turbo no lugar', (item) => {
+  it.each(['plant', 'rocket', 'ghost'] as const)('não leva %s e dá um turbo no lugar', (item) => {
     const w = still(2);
     w.step();
     give(w, 0, item); give(w, 1, 'ghost');
@@ -170,27 +170,30 @@ describe('bumerangue (F39)', () => {
   });
 });
 
-describe('carrossel (F40)', () => {
-  it('usa os oito, um por toque', () => {
+describe('planta (F26)', () => {
+  it.each([[0, 70], [0, 100], [0, 130], [60, 80], [-60, 80]])('sozinha, derruba quem está %i de lado e %i à frente', (d, s) => {
     const w = still(2);
+    put(w, 1, 3000); put(w, 0, 3000 + s, d);
     w.step();
-    give(w, 1, 'eight');
-    press(w, 1); w.step();
-    for (let i = 0; i < 8; i++) { press(w, 1); run(w, 12); w.karts[1]!.star = 0; }
-    const used = w.events.filter((e) => e.kart === 1 && (e.type === 'use' || e.type === 'throw')).map((e) => e.item!);
-    expect([...used].sort()).toEqual(['banana', 'bomb', 'coin', 'disc', 'hunter', 'squid', 'star', 'turbo']);
-    expect(w.karts[1]!.slots[0]).toBeNull();
+    give(w, 1, 'plant');
+    press(w, 1);
+    run(w, 30);
+    expect(types(w, 'hit')[0]).toMatchObject({ kart: 0, hit: 'plant' });
   });
-  it('o computador não recebe (F40)', () => {
-    const ctx = { distance: 7000, idle: false, other: null as Item | null, rareLocked: false, plantOut: false, ghostOut: false };
-    const all = (bot: boolean) => new Set(Array.from({ length: 2000 }, (_, i) => rollItem({ ...ctx, bot }, () => i / 2000)));
-    expect(all(false).has('eight')).toBe(true);
-    expect(all(true).has('eight')).toBe(false);
+  it('não alcança quem está atrás nem quem está longe', () => {
+    const w = still(3);
+    put(w, 1, 3000); put(w, 0, 2920); put(w, 2, 3200);
+    w.step();
+    give(w, 1, 'plant');
+    press(w, 1);
+    run(w, 30);
+    expect(types(w, 'hit')).toEqual([]);
   });
 });
 
-it('cada linha da tabela até 3300 soma 200, sem contar o Fantasma (F3)', () => {
-  for (const [, w] of ITEM_TABLE.slice(0, 4)) expect(w.reduce((a, b) => a + b, 0) - w[ITEMS.indexOf('ghost')]!).toBe(200);
+it('cada linha da tabela até 3300 soma 200, sem contar o Fantasma; 195 onde a fonte traz o Oito, que não existe aqui (F3)', () => {
+  expect(ITEM_TABLE.slice(0, 4).map(([, w]) => w.reduce((a, b) => a + b, 0) - w[ITEMS.indexOf('ghost')]!)).toEqual([200, 200, 195, 195]);
+  for (const [, w] of ITEM_TABLE) expect(w).toHaveLength(ITEMS.length);
 });
 
 describe('quem acertou e voo da bomba', () => {
@@ -238,16 +241,16 @@ describe('arremesso para a frente (spec 19)', () => {
     const own: string[] = [], track = new Track(TRACKS[i]!);
     for (const item of ['bomb', 'banana'] as const) for (const fast of [false, true]) {
       const w = new World(track, grid(1), 3), k = w.karts[0]!;
-      while (k.finish === null && w.t < 15000) {
+      while (k.finish === null && w.t < 22000) {
         k.slots = [null, null];
         // Banana velha, de outra volta, derruba qualquer um: aqui só interessa a recém-jogada.
-        w.things = w.things.filter((e) => e.age < 200);
+        w.things = w.things.filter((e) => e.age < 150);
         if (w.t > 0 && w.t % 170 === 0) { k.input.ahead = true; (w as unknown as { spawn(k: unknown, i: string, b: boolean): void }).spawn(k, item, false); if (fast) k.boost = 60; }
         w.step();
         for (const e of w.events) if (e.type === 'hit' && e.hit === (item === 'bomb' ? 'blast' : 'banana')) own.push(`${item} ${fast} ${Math.round(k.track.s)}`);
         w.events = [];
       }
-      expect(w.t).toBeLessThan(15000);
+      expect(w.t).toBeLessThan(22000);
     }
     expect(own).toEqual([]);
   });

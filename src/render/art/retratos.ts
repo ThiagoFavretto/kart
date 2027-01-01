@@ -8,10 +8,9 @@ import { CABECA } from './medidas.ts';
 /** Fotos dos próprios modelos para menu e painel: o desenho da tela é sempre igual ao da pista. */
 const ITENS: Record<Item, string[]> = {
   banana: ['i_banana'], disc: ['i_verde'], hunter: ['i_vermelho'], turbo: ['i_turbo'], turbo3: ['i_turbo', 'i_turbo', 'i_turbo'], gold: ['i_ouro'], bomb: ['i_bomba'], blue: ['i_azul'],
-  star: ['i_prisma'], rocket: ['i_foguete'], storm: ['i_apagao'], wave: ['i_onda'], coin: ['i_moeda'], fire: ['i_fogo'], plant: ['i_planta'],
+  star: ['i_estrela'], rocket: ['i_foguete'], storm: ['i_apagao'], wave: ['i_onda'], coin: ['i_moeda'], fire: ['i_fogo'], plant: ['i_planta'],
   banana3: ['i_banana', 'i_banana', 'i_banana'], disc3: ['i_verde', 'i_verde', 'i_verde'], hunter3: ['i_vermelho', 'i_vermelho', 'i_vermelho'],
   squid: ['i_lula'], ghost: ['i_fantasma'], boomerang: ['i_bumerangue'],
-  eight: ['i_moeda', 'i_banana', 'i_verde', 'i_vermelho', 'i_turbo', 'i_bomba', 'i_lula', 'i_prisma'],
 };
 
 export function retratos(): { pilotos: string[]; itens: Record<Item, string> } {
@@ -39,12 +38,10 @@ export function retratos(): { pilotos: string[]; itens: Record<Item, string> } {
     if (item === 'plant') {
       poe('i_planta.base').rotation.y = -0.5;
       for (const [n, a] of [['cima', -0.4], ['baixo', 0.3]] as const) { const m = poe(`i_planta.${n}`); m.position.set(0, 0.78, 0.02); m.rotation.x = a; }
-    } else if (item === 'eight') {
-      nomes.forEach((n, i) => { const a = (i * Math.PI) / 4, m = poe(`${n}.tudo`); m.position.set(Math.sin(a) * 1.25, Math.cos(a) * 1.25 - (n === 'i_moeda' ? 0 : 0.4), 0); m.scale.setScalar(0.85); });
     } else if (['banana3', 'disc3', 'hunter3'].includes(item)) {
       nomes.forEach((n, i) => { const m = poe(`${n}.tudo`); m.position.set([-0.62, 0.62, 0][i]!, [0, 0, 0.72][i]!, [0, 0, -0.1][i]!); m.rotation.x = 0.3; });
     } else nomes.forEach((n, i) => { const m = poe(`${n}.tudo`); if (nomes.length > 1) { m.position.set((i - 1) * 0.62, i === 1 ? 0 : -0.12, i === 1 ? 0.3 : 0); m.rotation.z = (1 - i) * 0.22; } });
-    return [item, foto(160, item === 'rocket' || item === 'fire' ? 1.0 : item === 'coin' ? 0.3 : item === 'eight' ? 0 : 0.5, item === 'coin' || item === 'eight' ? 0.05 : item === 'boomerang' ? 1.1 : 0.28, 0.72)];
+    return [item, foto(160, item === 'rocket' || item === 'fire' ? 1.0 : item === 'coin' ? 0.3 : item === 'star' ? 0.25 : 0.5, item === 'coin' || item === 'star' ? 0.05 : item === 'boomerang' ? 1.1 : 0.28, 0.72)];
   })) as Record<Item, string>;
   cena.environment.dispose();
   mat.dispose();

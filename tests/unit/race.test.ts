@@ -232,7 +232,7 @@ describe('itens', () => {
     press(w, 0);
     expect(k.coins).toBe(2);
   });
-  it('prisma dura 7,54 s (F10)', () => {
+  it('estrela dura 7,54 s (F10)', () => {
     const w = still(1);
     give(w, 0, 'star');
     press(w, 0);

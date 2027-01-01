@@ -20,7 +20,7 @@ export function driveBot(k: Kart, world: World): void {
   const look = 150 + Math.abs(k.speed) * 22;
   const b = route(k, world);
   const ahead = bend(track, k.track.s, 750, b);
-  let d = lane(k, world, ahead);
+  let d = lane(k, world, ahead, b);
   if (track.hazards.length) {
     const safe = dodge(k, world, d);
     if (safe === null) { inp.gas = k.speed < 2.5; inp.brake = k.speed > 3.5; } else d = safe;
@@ -78,9 +78,10 @@ function route(k: Kart, { track, lapSeed }: World): number {
   return k.route;
 }
 
-function lane(k: Kart, world: World, ahead: number): number {
+function lane(k: Kart, world: World, ahead: number, b: number): number {
   const { track } = world;
   const room = k.track.w / 2 - 45;
+  if (k.glide) { const h = track.hoops.find((q) => { const a = track.delta(k.track.s, q.s); return (q.b ?? 0) === b && a > 0 && a < 900; }); if (h && k.id % 3) return h.d; }
   let d = k.lane * room * 0.6 + Math.max(-1, Math.min(1, ahead)) * room * 0.45;
   if (k.slots.includes(null)) {
     let best = Infinity;
