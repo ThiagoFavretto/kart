@@ -11,8 +11,10 @@ export interface Input {
   drift: boolean;
   item: boolean;
   back: boolean;
+  /** Lançar para a frente o que normalmente fica atrás. */
+  ahead: boolean;
 }
-export const idleInput = (): Input => ({ steer: 0, gas: false, brake: false, drift: false, item: false, back: false });
+export const idleInput = (): Input => ({ steer: 0, gas: false, brake: false, drift: false, item: false, back: false, ahead: false });
 
 /** `n` tem um bit por uso restante; `out`: as peças já giram em volta do kart. */
 export interface Slot { item: Item; n: number; roll: number; out?: boolean }
@@ -50,6 +52,8 @@ export interface Kart {
   pick: number;
   /** `prog` ao pegar a última caixa. */
   boxAt: number;
+  /** Quadros que a Onda ainda atinge em volta. */
+  wave: number;
   /** Perigo sob o qual o kart está; ele não empurra quem já estava embaixo. */
   under: number;
   /** Quadro que o jogador remoto via ao mandar a posição; -1 para usar o do mundo. */
@@ -88,7 +92,7 @@ export function createKart(id: number, name: string, driver: number, control: Co
     track: { ...noTrack(p.i), s: track.wrap(-back), d, y: p.y }, prog: -back,
     drift: 0, charge: 0, driftHeld: false, driftWanted: false, boost: 0, boostPower: 1, boostAccel: 0, trick: false, launched: false, glide: false, wet: false,
     draft: 0, offroad: false, coins: 0, slots: [null, null], held: null, itemHeld: false, uses: 0,
-    stop: 0, safe: 0, star: 0, rocket: 0, shrink: 0, gold: 0, fire: 0, shots: 0, plant: 0, bite: 0, ghost: 0, ink: 0, pick: -1, boxAt: -Infinity, under: -1, seen: -1, boxGot: 0, stall: 0, respawn: 0, gasSince: null,
+    stop: 0, safe: 0, star: 0, rocket: 0, shrink: 0, gold: 0, fire: 0, shots: 0, plant: 0, bite: 0, ghost: 0, ink: 0, pick: -1, boxAt: -Infinity, wave: 0, under: -1, seen: -1, boxGot: 0, stall: 0, respawn: 0, gasSince: null,
     place: id + 1, finish: null, skill: 1, lane: 0, route: 0, itemWait: 0, stuck: 0,
   };
 }
@@ -135,7 +139,7 @@ export function takeGift(k: Kart, item: Item): void {
 
 /** Contadores que valem também para karts remotos. */
 export function tickTimers(k: Kart): void {
-  for (const t of ['stop', 'safe', 'star', 'rocket', 'shrink', 'gold', 'fire', 'plant', 'stall', 'boost', 'ghost', 'ink'] as const) if (k[t] > 0) k[t]--;
+  for (const t of ['stop', 'safe', 'star', 'rocket', 'shrink', 'gold', 'fire', 'plant', 'stall', 'boost', 'ghost', 'ink', 'wave'] as const) if (k[t] > 0) k[t]--;
   if (k.respawn > 0) k.respawn--;
   for (const s of k.slots) if (s && s.roll > 0) s.roll--;
 }

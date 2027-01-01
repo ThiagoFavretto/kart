@@ -1,11 +1,11 @@
 /** Mapa de controles: duas teclas e botões de gamepad por ação. Sem DOM, para poder testar. */
-export const ACTIONS = ['gas', 'brake', 'left', 'right', 'drift', 'item', 'back'] as const;
+export const ACTIONS = ['gas', 'brake', 'left', 'right', 'drift', 'item', 'ahead', 'back'] as const;
 export type Action = (typeof ACTIONS)[number];
 export interface Controls { keys: Record<Action, [string, string]>; pad: Record<Action, number[]> }
 
 export const defaults = (): Controls => ({
-  keys: { gas: ['KeyW', 'ArrowUp'], brake: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], drift: ['Space', ''], item: ['Enter', 'KeyE'], back: ['KeyQ', ''] },
-  pad: { gas: [0], brake: [1], left: [14], right: [15], drift: [5, 7], item: [4, 6], back: [2, 3] },
+  keys: { gas: ['KeyW', 'ArrowUp'], brake: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], drift: ['Space', ''], item: ['Enter', 'KeyE'], ahead: ['KeyR', ''], back: ['KeyQ', ''] },
+  pad: { gas: [0], brake: [1], left: [14], right: [15], drift: [5, 7], item: [4, 6], ahead: [12], back: [2, 3] },
 });
 
 /** Ctrl+W fecha a aba, cinco toques no Shift abrem as teclas de aderência, Alt abre o menu, e assim por diante. */
@@ -35,7 +35,14 @@ export function parse(text: string | null): Controls {
   const out = defaults();
   let raw: Partial<Controls> | null = null;
   try { raw = JSON.parse(text ?? 'null') as Partial<Controls> | null; } catch { return out; }
-  const keys = raw?.keys, pad = raw?.pad, seen = new Set<string>();
+  // Ação criada depois que a pessoa guardou as teclas dela: entra com a tecla padrão, se estiver livre.
+  const gain = <T>(saved: Record<Action, T> | undefined, std: Record<Action, T>, free: (v: T, rest: T[]) => T) => {
+    if (!saved || typeof saved !== 'object' || ACTIONS.filter((a) => !saved[a]).length > 1) return saved;
+    for (const a of ACTIONS) saved[a] ??= free(std[a], Object.values(saved) as T[]);
+    return saved;
+  };
+  const keys = gain(raw?.keys, out.keys, (v, rest) => (rest.flat().includes(v[0]) ? [['KeyF', 'KeyG', 'KeyH', 'KeyJ', 'KeyK', 'KeyL', 'KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN', 'KeyM', 'KeyP', 'KeyO', 'KeyI'].find((c) => !rest.flat().includes(c)) ?? '', ''] as [string, string] : v));
+  const pad = gain(raw?.pad, out.pad, (v, rest) => (rest.flat().includes(v[0]!) ? [] : v)), seen = new Set<string>();
   const good = keys && ACTIONS.every((a) => {
     const k = keys[a];
     return Array.isArray(k) && k.length === 2 && !!(k[0] || k[1]) && k.every((x) => x === '' || (typeof x === 'string' && !refused(x) && !seen.has(x) && !!seen.add(x)));

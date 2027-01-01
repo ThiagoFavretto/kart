@@ -11,7 +11,7 @@ it('tecla já usada troca de lugar', () => {
 it('nenhuma ação fica sem tecla nem duas com a mesma, em qualquer sequência', () => {
   const c = defaults(), codes = ['Space', 'KeyQ', 'KeyW', 'Enter', 'KeyP', 'ArrowUp', 'KeyE', 'KeyS'];
   for (let i = 0; i < 400; i++) {
-    assign(c, ACTIONS[(i * 5) % 7]!, ((i >> 1) % 2) as 0 | 1, codes[(i * 3 + (i >> 3)) % codes.length]!);
+    assign(c, ACTIONS[(i * 5) % ACTIONS.length]!, ((i >> 1) % 2) as 0 | 1, codes[(i * 3 + (i >> 3)) % codes.length]!);
     const all = ACTIONS.flatMap((a) => c.keys[a]).filter(Boolean);
     expect(new Set(all).size).toBe(all.length);
     for (const a of ACTIONS) expect(c.keys[a].some(Boolean), `${i} ${a}`).toBe(true);
@@ -31,3 +31,13 @@ it('botão do gamepad sai da ação antiga sem deixá-la vazia', () => {
   expect(c.pad.gas).toEqual([4, 6]);
 });
 it.each(['lixo', '{}', '{"keys":{"gas":["KeyW","KeyW"]}}', 'null'])('guardado inválido vira padrão: %s', (s) => { expect(parse(s)).toEqual(defaults()); });
+
+it('quem já tinha escolhido as teclas as mantém, e a ação nova entra numa tecla livre', () => {
+  const old = defaults();
+  old.keys.item = ['KeyK', 'KeyR'];
+  const raw = JSON.parse(JSON.stringify(old)) as { keys: Record<string, unknown>; pad: Record<string, unknown> };
+  delete raw.keys.ahead; delete raw.pad.ahead;
+  const c = parse(JSON.stringify(raw));
+  expect(c.keys.item).toEqual(['KeyK', 'KeyR']);
+  expect(c.keys.ahead[0]).toBe('KeyF');
+});

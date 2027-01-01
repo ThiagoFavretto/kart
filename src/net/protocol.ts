@@ -4,7 +4,7 @@ import { type ThingKind, THINGS, type GameEvent, type World } from '../sim/world
 import { wrapAngle } from '../sim/track.ts';
 
 /** Aumente ao mudar qualquer mensagem. */
-export const PROTOCOL = 6;
+export const PROTOCOL = 7;
 export const SNAPSHOT_EVERY = 3;
 export const NAME_MAX = 14;
 
@@ -26,7 +26,7 @@ export type ServerMessage =
 
 export interface KartState {
   x: number; y: number; z: number; yaw: number; speed: number;
-  drift: number; stage: number; boost: boolean; star: boolean; rocket: boolean; shrink: boolean; stop: boolean; item: boolean; back: boolean; respawn: boolean; plant: boolean; fire: boolean; ghost: boolean; ink: boolean; pick: number;
+  drift: number; stage: number; boost: boolean; star: boolean; rocket: boolean; shrink: boolean; stop: boolean; item: boolean; back: boolean; ahead: boolean; respawn: boolean; plant: boolean; fire: boolean; ghost: boolean; ink: boolean; pick: number;
 }
 export interface SnapKart extends KartState { coins: number; slots: (Slot | null)[]; held: Item | null; place: number; uses: number; prog: number; finish: number | null }
 export interface SnapThing { id: number; kind: ThingKind; x: number; y: number; z: number; dir: number; target: number }
@@ -43,14 +43,14 @@ function writeState(v: DataView, o: number, k: Kart, item: boolean): void {
   v.setInt16(o + 10, angle(k.yaw));
   v.setInt16(o + 12, clamp16(k.speed * 1000));
   v.setUint8(o + 14, (k.drift + 1) | (turboStage(k) << 2) | (k.plant > 0 ? 16 : 0) | (k.fire > 0 ? 32 : 0) | (k.ghost > 0 ? 64 : 0) | (k.ink > 0 ? 128 : 0));
-  v.setUint8(o + 16, k.pick < 0 ? 255 : k.pick);
+  v.setUint8(o + 16, (k.pick < 0 ? 15 : k.pick) | (k.input.ahead ? 16 : 0));
   v.setUint8(o + 15, bits(k.boost > 0, k.star > 0, k.rocket > 0, k.shrink > 0, k.stop > 0, item, k.input.back, k.respawn > 0));
 }
 function readState(v: DataView, o: number): KartState {
   const d = v.getUint8(o + 14), f = v.getUint8(o + 15);
   return {
     x: v.getFloat32(o), z: v.getFloat32(o + 4), y: v.getInt16(o + 8) / 20, yaw: (v.getInt16(o + 10) / 32767) * Math.PI, speed: v.getInt16(o + 12) / 1000,
-    drift: (d & 3) - 1, stage: (d >> 2) & 3, plant: !!(d & 16), fire: !!(d & 32), ghost: !!(d & 64), ink: !!(d & 128), pick: Math.min(8, v.getUint8(o + 16)),
+    drift: (d & 3) - 1, stage: (d >> 2) & 3, plant: !!(d & 16), fire: !!(d & 32), ghost: !!(d & 64), ink: !!(d & 128), pick: Math.min(8, v.getUint8(o + 16) & 15), ahead: !!(v.getUint8(o + 16) & 16),
     boost: !!(f & 1), star: !!(f & 2), rocket: !!(f & 4), shrink: !!(f & 8), stop: !!(f & 16), item: !!(f & 32), back: !!(f & 64), respawn: !!(f & 128),
   };
 }

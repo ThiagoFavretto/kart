@@ -86,6 +86,7 @@ export class Room {
     const k = seat.kart;
     if (seat.itemQueue.length < 8) seat.itemQueue.push(s.item);
     k.input.back = s.back;
+    k.input.ahead = s.ahead;
     k.pick = s.pick;
     k.seen = s.t !== undefined && s.t <= w.t + 10 && s.t > w.t - 90 ? Math.max(0, s.t) : w.t;
     const jump = Math.hypot(s.x - k.x, s.z - k.z), { track } = w;

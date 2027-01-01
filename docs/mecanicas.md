@@ -29,7 +29,7 @@ Nomes próprios; função equivalente à do MK8.
 | Nosso item | Função | Coluna em F3 |
 |---|---|---|
 | Moeda | +2 moedas | moeda |
-| Casca de banana | fica na pista; serve de escudo atrás | banana |
+| Casca de banana | fica na pista, atrás ou jogada à frente (F52); serve de escudo atrás | banana |
 | Casco verde | reto, ricocheteia; serve de escudo | casco verde |
 | Casco vermelho | segue o kart à frente | casco vermelho |
 | Turbo, Turbo triplo, Turbo dourado | impulso | cogumelos |
@@ -38,14 +38,14 @@ Nomes próprios; função equivalente à do MK8.
 | Fantasma | rouba um item e deixa invisível | F38 |
 | Bumerangue | três lançamentos, ida e volta | F39 |
 | Carrossel | oito itens em volta | F40 |
-| Bomba | explode com raio | bob-omb |
+| Bomba | explode com raio; o arremesso soma a velocidade do kart, distância e pavio decisão nossa | bob-omb |
 | Prisma | 7,54 s invencível (F10) | estrela |
 | Foguete | piloto automático | bullet bill |
 | Apagão | atinge todos à frente | raio |
 | Casco azul | corre pelo chão no meio da pista, derruba quem estiver no caminho e explode no líder (F44) | casco espinhoso |
 | Bola de fogo | dez tiros em dez segundos (F25) | flor de fogo |
 | Planta carnívora | morde à frente, come itens e moedas, impulso de mini-turbo por mordida (F26, F1); uma por vez em jogo (F5) | planta piranha |
-| Onda | destrói o que está perto, inclusive o Casco azul (F6) | super horn |
+| Onda | destrói o que está perto, inclusive o Casco azul (F6); raio 220 por 18 quadros, desenhado na tela, decisão nossa | super horn |
 
 - **Velocidade dos projéteis:** casco verde 15 por quadro; vermelho 15 e, a menos de 420 do alvo, 13; azul 24 e 15; bola de fogo 14,5. O kart vai a cerca de 8, ou 10,8 com turbo. Decisão nossa dentro da faixa que F27 e F28 permitem: 200cc fica perto de 12, e só com impulso se escapa do casco travado.
 - **Aviso de perseguição (pedido do Thiago):** ícone embaixo da tela do lado por onde vem, cresce e pulsa mais rápido ao chegar perto, com alarme próprio para cada tipo e ponto no mapa. Desenho e tempos: decisão nossa.
@@ -72,6 +72,7 @@ Nomes próprios; função equivalente à do MK8.
 | Direção | A/D ou ←/→ | analógico esquerdo | analógico esquerdo |
 | Pular, derrapar, manobra | Espaço | RB ou RT | R ou ZR |
 | Item (segurar = escudo) | Enter ou E | LB ou LT | L ou ZL |
+| Item para a frente (F52) | R | LB ou LT com o analógico para a frente, ou direcional para cima | L ou ZL com o analógico para a frente |
 | Olhar para trás | Q | X | X |
 | Pausa | Esc | Start | + |
 

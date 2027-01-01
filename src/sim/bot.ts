@@ -8,7 +8,7 @@ import type { World } from './world.ts';
 export function driveBot(k: Kart, world: World): void {
   const { track, t } = world;
   const inp = k.input;
-  inp.back = false;
+  inp.back = inp.ahead = false;
   if (t < 0) {
     // Cada um acerta a largada com uma folga diferente.
     inp.gas = t >= -115 + ((k.id * 37) % 70);
@@ -136,6 +136,8 @@ function items(k: Kart, world: World): void {
     // Segura como escudo e solta quando há alvo ou depois de um tempo.
     k.itemWait--;
     inp.item = k.itemWait > 0;
+    // Com alguém logo à frente, às vezes joga a banana nele.
+    inp.ahead = k.held === 'banana' && k.id % 2 === 0 && ahead(k, world, 700, 0.15);
     return;
   }
   inp.item = false;

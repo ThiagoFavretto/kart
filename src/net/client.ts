@@ -100,7 +100,7 @@ export class OnlineRace {
       k.place = q.place;
       k.finish ??= q.finish;
       // Os acontecimentos chegam na hora: o lado do arremesso vem do estado mais novo.
-      if (k !== me) { k.input.back = q.back; continue; }
+      if (k !== me) { k.input.back = q.back; k.input.ahead = q.ahead; continue; }
       k.coins = q.coins;
       // Ignora os itens do servidor enquanto ele não souber do último uso.
       if (me.uses !== this.usesSeen) { this.usesSeen = me.uses; this.usesWait = 20; }

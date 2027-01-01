@@ -3,9 +3,9 @@ import { RING as RING_SIZE } from '../sim/constants.ts';
 import { type Item, RING } from '../sim/items.ts';
 import { type Kart, ringAngle, turboStage } from '../sim/kart.ts';
 import { type Spot, wrapAngle } from '../sim/track.ts';
-import type { GameEvent, ThingKind, World } from '../sim/world.ts';
+import { FLIGHT, type GameEvent, type ThingKind, WAVE, type World } from '../sim/world.ts';
 import { handModel, itemModel, kartModel, type KartModel, plantModel, SCALE, thingModel } from './models.ts';
-import { Graos, Marcas } from './art/efeitos.ts';
+import { Graos, Marcas, onda } from './art/efeitos.ts';
 import { Acabamento, ajusta, ambiente, CEU } from './art/luz.ts';
 import { forma } from './art/loja.ts';
 import { pintura, TEMPO } from './art/material.ts';
@@ -41,6 +41,8 @@ export class View {
   private boxes!: THREE.InstancedMesh;
   private symbols!: THREE.InstancedMesh;
   private coins!: THREE.InstancedMesh;
+  /** Ondas em ação: a área desenhada é a que atinge. */
+  private waves: { kart: number; age: number; mesh: THREE.Group; mat: THREE.ShaderMaterial }[] = [];
   private readonly sparks = new Graos();
   private readonly marks = new Marcas();
   private readonly finish: Acabamento;
@@ -93,6 +95,7 @@ export class View {
     for (const m of [this.boxes, this.symbols, this.coins]) m?.dispose();
     this.things.clear();
     this.visits = [];
+    this.waves = [];
     this.thrown = [];
     this.karts = world.karts.map((k) => {
       const m = kartModel(k.driver);
@@ -152,7 +155,7 @@ export class View {
       case 'block': this.sparks.burst(x, y, z, 16, 0x9dffb0, 6); this.sparks.burst(x, y, z, 10, 0xffffff, 7, 'caco', 0.2); break;
       case 'trick': this.sparks.burst(x, y + 0.4, z, 14, 0xfff275, 6, 'estrela', 0.28); break;
       case 'boost': this.sparks.burst(x, y, z, 10, STAGE_COLOR[e.value as 1] ?? 0xffffff, 7); this.flame[e.kart] = STAGE_COLOR[e.value as 1] ?? 0xff8a1f; break;
-      case 'use': if (e.item === 'wave') this.sparks.ring(x, y, z, 0x7df9ff); if (e.item === 'storm') this.sparks.burst(x, y + 2, z, 50, 0xe0aaff, 16); break;
+      case 'use': if (e.item === 'wave') this.wave(e.kart); if (e.item === 'storm') this.sparks.burst(x, y + 2, z, 50, 0xe0aaff, 16); break;
       case 'bump': if (mine) this.shake = Math.max(this.shake, 0.25); break;
     }
   }
@@ -166,6 +169,7 @@ export class View {
     this.drawThings();
     this.hazards?.update(world.t + alpha, dt, this.camera.position, this.me.under);
     this.drawVisits(dt);
+    this.drawWaves(dt);
     this.sparks.step(dt);
     this.follow(alpha, dt);
     this.scenery?.update(this.camera.position);
@@ -294,7 +298,7 @@ export class View {
     const k = this.world.karts[e.kart], arms = this.karts[e.kart]?.arms;
     if (!k || !arms) return;
     if (e.type === 'throw') this.thrown.push({ kind: e.item!, kart: e.kart, at: this.time });
-    if (e.type === 'throw') arms.faz(k.input.back || e.item === 'banana' ? 'lancaTras' : 'lanca');
+    if (e.type === 'throw') arms.faz((e.item === 'banana' ? !k.input.ahead : k.input.back) ? 'lancaTras' : 'lanca');
     else if (e.type === 'use' || e.type === 'deploy') arms.faz('ativa');
     else if (e.type === 'hit' && e.value >= 0 && e.value !== e.kart) this.karts[e.value]?.arms.faz('festeja');
     // F46: na asa, a manobra é sempre a mesma.
@@ -359,6 +363,28 @@ export class View {
     });
   }
 
+  private wave(kart: number): void {
+    const o = onda();
+    this.race.add(o.mesh);
+    this.waves.push({ kart, age: 0, ...o });
+  }
+  /** Cresce até o alcance real, acompanha o kart enquanto atinge e se apaga. */
+  private drawWaves(dt: number): void {
+    const live = WAVE.frames / 60;
+    this.waves = this.waves.filter((w) => {
+      w.age += dt;
+      if (w.age > live + 0.35) { this.race.remove(w.mesh); w.mat.dispose(); return false; }
+      const k = this.world.karts[w.kart]!, { position: p } = this.karts[w.kart]!.root, { track } = this.world, q = track.at(k.track.i);
+      if (w.age <= live) {
+        w.mesh.position.set(p.x, p.y, p.z);
+        w.mesh.rotation.set(k.grounded ? -Math.atan2(track.at(k.track.i + 1).y - q.y, track.step) : 0, q.heading, 0, 'YXZ');
+      }
+      w.mesh.scale.setScalar(WAVE.radius * SCALE * (1 - (1 - Math.min(1, w.age / 0.12)) ** 2));
+      w.mat.uniforms.some!.value = Math.min(1, Math.max(0, (live + 0.35 - w.age) / 0.35));
+      return true;
+    });
+  }
+
   private carry(m: KartModel, k: Kart): void {
     const kind = k.held as ThingKind | null;
     if (m.held.userData.kind === kind) return;
@@ -401,15 +427,15 @@ export class View {
         this.things.set(e.id, g);
         this.race.add(g);
         const i = this.thrown.findIndex((q) => q.kind === e.kind);
-        if (i >= 0) { g.userData.from = this.karts[this.thrown[i]!.kart]!.arms.palma.getWorldPosition(new THREE.Vector3()); g.userData.born = this.time; this.thrown.splice(i, 1); }
+        if (i >= 0) { g.userData.from = this.karts[this.thrown[i]!.kart]!.arms.palma.getWorldPosition(new THREE.Vector3()); g.userData.born = this.time; g.userData.lob = Math.hypot(e.x - this.world.karts[this.thrown[i]!.kart]!.x, e.z - this.world.karts[this.thrown[i]!.kart]!.z) > 150 && (e.kind === 'bomb' || e.kind === 'banana'); this.thrown.splice(i, 1); }
       }
       g.position.set(e.x * SCALE, e.y * SCALE, e.z * SCALE);
       const from = g.userData.from as THREE.Vector3 | undefined;
       if (from) {
         // Da mão até o ponto da pista, em arco; a bomba vai longe e demora mais.
-        const u = (this.time - (g.userData.born as number)) / (e.kind === 'bomb' ? 0.5 : 0.16);
+        const u = (this.time - (g.userData.born as number)) / (g.userData.lob ? FLIGHT / 60 : 0.16);
         if (u >= 1) g.userData.from = undefined;
-        else { const { y } = g.position; g.position.lerpVectors(from, g.position, u); g.position.y = from.y + (y - from.y) * u + Math.sin(u * Math.PI) * (e.kind === 'bomb' ? 2.6 : 0.3); }
+        else { const { y } = g.position; g.position.lerpVectors(from, g.position, u); g.position.y = from.y + (y - from.y) * u + Math.sin(u * Math.PI) * (g.userData.lob ? 2.6 : 0.3); }
       }
       g.rotation.y = e.kind === 'disc' || e.kind === 'hunter' ? this.time * 12 : e.kind === 'boomerang' ? this.time * 22 : e.dir;
       if (e.kind === 'fire') this.sparks.emit(e.x * SCALE, e.y * SCALE + 0.5, e.z * SCALE, Math.random() < 0.5 ? 0xff5a0a : 0xffb020, 0.5, 0.42, 0.32, 0.8, 'brilho', -2);

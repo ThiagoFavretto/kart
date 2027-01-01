@@ -91,6 +91,13 @@ async function controls(browser) {
   await page.keyboard.press('Enter');
   await until(page, () => window.__kart.race.me.slots[0] === null, null, 2000);
   assert.equal(await page.textContent('#mute'), som, 'Enter não muda o som');
+  // R joga a banana para a frente, e quem jogou não é atingido.
+  await place(0.02);
+  await until(page, () => !window.__kart.race.me.itemHeld);
+  await arma('banana');
+  await page.keyboard.press('KeyR');
+  const frente = await until(page, () => { const { me: k, world: w } = window.__kart.race, e = w.things.find((e) => e.kind === 'banana' && e.owner === k.id && e.left); return e && (e.x - k.x) * Math.sin(k.yaw) + (e.z - k.z) * Math.cos(k.yaw); }, null, 2000);
+  assert.ok(await frente.jsonValue() > 400, 'a banana cai à frente');
   // Troca a tecla do poder na pausa, pelo teclado.
   await page.keyboard.press('Escape');
   await page.click('#pause summary');

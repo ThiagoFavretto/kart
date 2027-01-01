@@ -141,3 +141,24 @@ export class Marcas {
     this.fim.set(quem, [...a, ...b, TEMPO.value]);
   }
 }
+
+const DISCO = new THREE.CircleGeometry(1, 64).rotateX(-Math.PI / 2), PAREDE = new THREE.CylinderGeometry(1, 1, 0.24, 64, 1, true).translate(0, 0.08, 0), CUPULA = new THREE.SphereGeometry(1, 40, 16, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.45, 1);
+/** Área da Onda, com raio 1: disco no chão com anéis, borda em pé e cúpula leve. */
+export function onda(): { mesh: THREE.Group; mat: THREE.ShaderMaterial } {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { tempo: TEMPO, some: { value: 1 } },
+    vertexShader: 'varying vec3 l; varying float f; void main(){ l = position; vec4 m = modelViewMatrix * vec4(position, 1.); f = 1. - abs(dot(normalize(normalMatrix * normal), normalize(-m.xyz))); gl_Position = projectionMatrix * m; }',
+    fragmentShader: `varying vec3 l; varying float f; uniform float tempo, some;
+      void main(){ float r = length(l.xz), a;
+        if (r < .985 && l.y < .001) a = .16 + .3 * smoothstep(.55, 1., sin(r * 26. - tempo * 30.)) * r + .8 * smoothstep(.93, .97, r);
+        else if (r > .985) a = .95 * smoothstep(.21, -.02, l.y);
+        else a = .05 + .4 * f * f;
+        gl_FragColor = vec4(mix(vec3(.12, .75, 1.), vec3(.85, 1., 1.), smoothstep(.5, 1., a)), min(1., a) * some);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Group();
+  for (const g of [DISCO, PAREDE, CUPULA]) { const m = new THREE.Mesh(g, mat); m.renderOrder = 4; mesh.add(m); }
+  mesh.children[0]!.position.y = 0.008;
+  return { mesh, mat };
+}

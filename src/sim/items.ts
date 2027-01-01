@@ -12,7 +12,7 @@ export const ITEM_LABEL: Record<Item, string> = {
 };
 
 export const ITEM_HELP: Record<Item, string> = {
-  banana: 'fica na pista e faz rodar; segure como escudo',
+  banana: 'fica na pista e faz rodar; segure como escudo, ou jogue para a frente',
   disc: 'vai reto e ricocheteia nos muros; segure como escudo',
   hunter: 'persegue quem está logo à sua frente; segure como escudo',
   turbo: 'um impulso', turbo3: 'três turbos giram em volta; cada toque gasta um', gold: 'impulsos à vontade por alguns segundos',
@@ -23,7 +23,7 @@ export const ITEM_HELP: Record<Item, string> = {
   coin: 'duas moedas; cada moeda aumenta a velocidade máxima',
   fire: 'dez bolas em dez segundos; aperte várias vezes',
   plant: 'morde quem e o que estiver na frente, pega moedas e dá um impulso por mordida',
-  banana3: 'três cascas giram em volta como escudo; cada toque solta uma',
+  banana3: 'três cascas giram em volta como escudo; cada toque solta uma atrás ou à frente',
   disc3: 'três cascos giram em volta como escudo; cada toque lança um',
   hunter3: 'três cascos giram em volta como escudo; cada toque lança um, que persegue',
   squid: 'suja de tinta a tela de quem está à sua frente e deixa a pista escorregadia para eles; um turbo limpa',

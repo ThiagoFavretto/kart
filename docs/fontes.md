@@ -55,8 +55,9 @@ Consultadas em 01/01/2027. Confiança: **A** = fabricante ou documentação ofic
 | F49 | [Mario Wiki: Thwomp Ruins](https://www.mariowiki.com/Thwomp_Ruins) | B | começo ao ar livre, túnel com rolos de pedra, trecho aberto com três rotas, duas pedras que esmagam perto do fim, voo e reta |
 | F50 | [Mario Wiki: Thwomp](https://www.mariowiki.com/Thwomp) | B | no Mario Kart caem e sobem em ritmo fixo, sem esperar o piloto; quem está embaixo é esmagado, e no Wii encostar do lado não faz rodar |
 | F51 | [Mario Wiki: Fire Bar](https://www.mariowiki.com/Fire_Bar) | B | bolas de fogo em linha que giram em volta de um bloco e queimam quem passa por elas |
+| F52 | [Gamer Journalist: itens para trás no 8 Deluxe](https://gamerjournalist.com/how-to-put-items-behind-you-mario-kart-8-deluxe/) e [Prima Games: itens](https://primagames.com/eguides/mario-kart-8-deluxe-eguide/how-to-drive/items) | C | analógico para a frente com o botão de item joga a banana adiante; só o botão deixa atrás; distância do arremesso não aparece |
 
-F29 a F32 foram lidas pelo resumo da busca, não pela página inteira.
+F52 foi lida pelo resumo da busca. F29 a F32 foram lidas pelo resumo da busca, não pela página inteira.
 
 Velocidade dos cascos em número: procurada em 01/01/2027 na Mario Wiki, no wiki de modificação do MK8 e em planilhas da comunidade, sem resultado. O aviso de casco do MK8 também não tem descrição escrita em fonte que abriu.
 

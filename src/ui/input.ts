@@ -9,6 +9,8 @@ const held = new Set<string>();
 /** Toques mais curtos que um quadro ainda contam. */
 const tapped = new Set<string>();
 let steer = 0;
+/** Continua valendo depois de soltar a tecla, porque o que se segura sai justamente ao soltar. */
+let ahead = false;
 let pausePad = false;
 export const onPause: { run: () => void } = { run: () => {} };
 /** Correndo, sem menu na frente: as teclas do jogo são só do jogo. */
@@ -62,7 +64,11 @@ export function readInput(out: Input, autoGas: boolean): void {
   out.brake = down.brake || p('brake');
   out.gas = down.gas || p('gas') || (autoGas && !out.brake);
   out.drift = down.drift || p('drift');
-  out.item = down.item || p('item');
+  // A tecla de lançar à frente já usa o poder; no gamepad, também vale o analógico para a frente com o botão de poder.
+  const front = down.ahead || p('ahead'), item = down.item || p('item');
+  if (front) ahead = true; else if (item) ahead = (gp?.axes[1] ?? 0) < -0.5;
+  out.ahead = ahead;
+  out.item = item || front;
   out.back = down.back || p('back');
   const start = b(9);
   if (start && !pausePad) onPause.run();
@@ -74,7 +80,7 @@ const gamepad = () => navigator.getGamepads?.().find((p) => p?.connected && p.ma
 const LABEL: Record<Action, [string, string]> = {
   gas: ['Acelerar', 'Segure quando aparecer o 2 para largar com impulso'], brake: ['Frear e dar ré', ''], left: ['Virar à esquerda', ''], right: ['Virar à direita', ''],
   drift: ['Pular e derrapar', 'Segure virando para derrapar e solte com faísca para ganhar impulso. No ar, depois da rampa, faz a manobra'],
-  item: ['Usar poder', 'Segure para deixá-lo atrás como escudo'], back: ['Olhar para trás', 'Junto com o poder, lança para trás'],
+  item: ['Usar poder', 'Segure para deixá-lo atrás como escudo'], ahead: ['Usar poder para a frente', 'Joga a banana adiante. No gamepad, também o analógico para a frente com o botão de poder'], back: ['Olhar para trás', 'Junto com o poder, lança para trás'],
 };
 let layout: { get(c: string): string | undefined } | undefined;
 const boxes = [...document.querySelectorAll<HTMLElement>('.controls')];

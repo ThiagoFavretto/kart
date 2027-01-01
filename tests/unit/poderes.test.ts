@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { type Item, ITEM_TABLE, ITEMS, rollItem } from '../../src/sim/items.ts';
-import type { World } from '../../src/sim/world.ts';
-import { give, press, put, still } from './mundo.ts';
+import { LOB, WAVE, World } from '../../src/sim/world.ts';
+import { TRACKS } from '../../src/sim/pistas/index.ts';
+import { Track } from '../../src/sim/track.ts';
+import { give, grid, press, put, still } from './mundo.ts';
 
 const types = (w: World, type: string) => w.events.filter((e) => e.type === type);
 const run = (w: World, n: number, each = () => {}) => { for (let i = 0; i < n; i++) { w.step(); each(); } };
@@ -201,7 +203,7 @@ describe('quem acertou e voo da bomba', () => {
   it('a bomba jogada para a frente só explode depois de tocar o chão', () => {
     const w = still(2), k = w.karts[0]!;
     give(w, 0, 'bomb');
-    const at = w.track.project(k.x + Math.sin(k.yaw) * 260, k.z + Math.cos(k.yaw) * 260, k.track.i, { ...k.track });
+    const at = w.track.project(k.x + Math.sin(k.yaw) * LOB.bomb, k.z + Math.cos(k.yaw) * LOB.bomb, k.track.i, { ...k.track }, 40);
     put(w, 1, at.s, at.d);
     press(w, 0);
     run(w, 20);
@@ -209,5 +211,59 @@ describe('quem acertou e voo da bomba', () => {
     run(w, 30);
     expect(types(w, 'explode')).toHaveLength(1);
     expect(types(w, 'hit').map((e) => e.kart)).toContain(1);
+  });
+});
+
+describe('arremesso para a frente (spec 19)', () => {
+  it.each([['parado', 0], ['velocidade máxima', 8], ['turbo', 10.8]] as const)('bomba e banana caem à mesma distância do kart: %s', (_, speed) => {
+    for (const item of ['bomb', 'banana'] as const) {
+      const w = still(1), k = w.karts[0]!;
+      k.speed = speed; k.input.ahead = true;
+      give(w, 0, item); press(w, 0); w.step();
+      const e = w.things[0]!, x = k.x + Math.sin(k.yaw) * speed * 30, z = k.z + Math.cos(k.yaw) * speed * 30;
+      expect(Math.hypot(e.x - x, e.z - z)).toBeCloseTo(LOB[item], -1);
+    }
+  });
+  it('a banana fica atrás sem pedir a frente, na mão e no trio', () => {
+    for (const ahead of [false, true]) for (const item of ['banana', 'banana3'] as const) {
+      const w = still(1), k = w.karts[0]!;
+      k.input.ahead = ahead;
+      give(w, 0, item); press(w, 0); w.step();
+      if (item === 'banana3') { press(w, 0); w.step(); }
+      const e = w.things[0]!;
+      expect((e.x - k.x) * Math.sin(k.yaw) + (e.z - k.z) * Math.cos(k.yaw) > 0, item).toBe(ahead);
+    }
+  });
+  it.each(TRACKS.map((t, i) => [t.name, i] as const))('quem joga nunca é atingido, correndo em qualquer ponto: %s', (_, i) => {
+    const own: string[] = [], track = new Track(TRACKS[i]!);
+    for (const item of ['bomb', 'banana'] as const) for (const fast of [false, true]) {
+      const w = new World(track, grid(1), 3), k = w.karts[0]!;
+      while (k.finish === null && w.t < 15000) {
+        k.slots = [null, null];
+        // Banana velha, de outra volta, derruba qualquer um: aqui só interessa a recém-jogada.
+        w.things = w.things.filter((e) => e.age < 200);
+        if (w.t > 0 && w.t % 170 === 0) { k.input.ahead = true; (w as unknown as { spawn(k: unknown, i: string, b: boolean): void }).spawn(k, item, false); if (fast) k.boost = 60; }
+        w.step();
+        for (const e of w.events) if (e.type === 'hit' && e.hit === (item === 'bomb' ? 'blast' : 'banana')) own.push(`${item} ${fast} ${Math.round(k.track.s)}`);
+        w.events = [];
+      }
+      expect(w.t).toBeLessThan(15000);
+    }
+    expect(own).toEqual([]);
+  });
+});
+
+describe('Onda (spec 19)', () => {
+  it('atinge dentro do raio, no instante e nos quadros seguintes, e não fora dele', () => {
+    const w = still(3), k = w.karts[0]!;
+    put(w, 1, k.track.s + WAVE.radius - 15); put(w, 2, k.track.s + WAVE.radius + 25);
+    give(w, 0, 'wave'); press(w, 0);
+    expect(types(w, 'hit').map((e) => e.kart)).toEqual([1]);
+    put(w, 2, k.track.s + WAVE.radius - 15);
+    run(w, 3);
+    expect(types(w, 'hit').map((e) => e.kart)).toEqual([1, 2]);
+    put(w, 1, k.track.s + 9000); run(w, WAVE.frames);
+    w.karts[1]!.safe = w.karts[1]!.stop = 0; put(w, 1, k.track.s + 100); run(w, 3);
+    expect(types(w, 'hit')).toHaveLength(2);
   });
 });
