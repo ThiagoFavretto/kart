@@ -29,3 +29,10 @@ server      salas, relógio, itens, adversários do computador
 | Servidor de 0,1 CPU não aguenta | uma sala com 12 custou 0,2% do processador deste PC (01/01/2027); confirmar no Render |
 | Servidor dormindo | aviso na tela e nova tentativa |
 | Queda de conexão | o computador assume o kart |
+
+## Publicado em 01/01/2027
+- Jogo: https://thiagofavretto.github.io/kart/ (GitHub Pages; push em `main` publica).
+- Salas: https://kart-salas-ddgi.onrender.com (Render, projeto `kart`, grátis, Virgínia). Endereço usado em `.github/workflows/site.yml`.
+- Teste pelo endereço público: `SITE_URL=https://thiagofavretto.github.io/kart/ node tests/e2e/run.mjs solo online`.
+- Medido deste PC: ida e volta de 144 ms; dois navegadores terminaram com a mesma classificação. Falta testar de outra casa.
+- Cada push em `main` reinicia o servidor e derruba as salas abertas. Mudança só de documentação: `[skip ci]` no commit.
