@@ -17,7 +17,7 @@ jobs:
       - run: npm ci
       - run: npm run check
         env:
-          VITE_SERVER_URL: ${{ vars.VITE_SERVER_URL }}
+          VITE_SERVER_URL: wss://kart-salas-ddgi.onrender.com
       - if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v5
         with:

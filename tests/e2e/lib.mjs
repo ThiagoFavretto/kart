@@ -5,10 +5,12 @@ import { chromium } from 'playwright-core';
 export const OUT = new URL('./out/', import.meta.url).pathname.replace(/^\/(\w:)/, '$1');
 mkdirSync(OUT, { recursive: true });
 const SITE = 4173, ROOMS = 8787;
-export const URL_SITE = `http://localhost:${SITE}/`;
+/** SITE_URL testa o endereço publicado em vez de subir o jogo aqui. */
+export const URL_SITE = process.env.SITE_URL ?? `http://localhost:${SITE}/`;
 
 /** Sobe o site já empacotado e o servidor de salas; devolve como encerrar só esses dois. */
 export async function serve() {
+  if (process.env.SITE_URL) return () => {};
   const run = (...a) => spawn(process.execPath, a, { stdio: 'ignore', env: { ...process.env, PORT: String(ROOMS) } });
   const kids = [run('node_modules/vite/bin/vite.js', 'preview', '--port', String(SITE), '--strictPort'), run('server/index.ts')];
   for (const port of [SITE, ROOMS]) {
