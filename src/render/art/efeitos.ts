@@ -93,9 +93,11 @@ export class Graos {
     }
   }
   step(dt: number): void {
+    let fim = 0;
     for (let i = 0; i < MAX; i++) {
       const q = this.p[i]!;
       if (q.life <= 0) { if (this.cor.array[i * 4 + 3]) this.cor.array[i * 4 + 3] = 0; continue; }
+      fim = i + 1;
       q.life -= dt;
       q.vy -= q.peso * dt;
       if (q.tipo === 2) { const f = Math.exp(-dt * 2.2); q.vx *= f; q.vy *= f; q.vz *= f; }
@@ -105,7 +107,9 @@ export class Graos {
       this.cor.setXYZW(i, q.r, q.g, q.b, q.tipo === 2 ? t * Math.min(1, (1 - t) * 8) : Math.min(1, t * 2.5));
       if (q.tipo === 1) this.info.setXYZW(i, 1, q.vx, q.vy, q.vz); else this.info.setXYZW(i, q.tipo, q.giro + t * 2, 0, 0);
     }
-    for (const a of [this.pos, this.cor, this.info]) a.needsUpdate = true;
+    // Só vai para a placa o trecho com partículas vivas.
+    this.mesh.count = fim; this.mesh.visible = fim > 0;
+    if (fim) for (const a of [this.pos, this.cor, this.info]) { a.clearUpdateRanges(); a.addUpdateRange(0, fim * 4); a.needsUpdate = true; }
   }
 }
 

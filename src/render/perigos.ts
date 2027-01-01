@@ -3,15 +3,15 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { BALL, barAngle, GEYSER, type Hazard, pose, ROLL, spotOf } from '../sim/perigos.ts';
 import type { Track } from '../sim/track.ts';
 import type { Graos } from './art/efeitos.ts';
-import { pintura, TEMPO } from './art/material.ts';
+import { GRAMA, pintura, RUIDO, TEMPO } from './art/material.ts';
 import { SCALE } from './models.ts';
-import { canvas, dice, GRAMA, malha } from './scenery.ts';
+import { canvas, dice, malha } from './scenery.ts';
 
 interface Peca { h: Hazard; g: THREE.Group; move(t: number, perto: boolean, dentro: boolean): void; x: number; z: number; raio: number }
 
 /** Lava que corre: crosta escura com veios acesos. `uv` dá o caminho. */
 const jato = new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { tempo: TEMPO },
+  transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { tempo: TEMPO, cantos: RUIDO },
   vertexShader: 'varying vec2 v; uniform float tempo; void main(){ v = uv; vec3 p = position; p.xz *= 1. + .12 * sin(tempo * 13. + uv.y * 14.) + .1 * sin(tempo * 21. + uv.x * 18.); gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.); }',
   fragmentShader: `varying vec2 v; uniform float tempo;${GRAMA}
     void main(){ vec2 p = vec2(v.x * 14., v.y * 5. - tempo * 5.); float n = ruido(p) * .6 + ruido(p * 2.3) * .4;
@@ -21,7 +21,7 @@ const jato = new THREE.ShaderMaterial({
     }`,
 });
 const BOLA = new THREE.ShaderMaterial({
-  uniforms: { tempo: TEMPO },
+  uniforms: { tempo: TEMPO, cantos: RUIDO },
   vertexShader: `varying vec3 l, n, e; void main(){ l = position; mat4 m = modelMatrix;
     #ifdef USE_INSTANCING
       m = m * instanceMatrix;
@@ -35,7 +35,7 @@ const BOLA = new THREE.ShaderMaterial({
 });
 const SOMBRA = canvas(128, 128, (c) => { const g = c.createRadialGradient(64, 64, 20, 64, 64, 62); g.addColorStop(0, 'rgba(20,6,4,.85)'); g.addColorStop(0.72, 'rgba(20,6,4,.7)'); g.addColorStop(0.8, 'rgba(255,90,20,.95)'); g.addColorStop(0.93, 'rgba(255,150,40,.9)'); g.addColorStop(1, 'rgba(255,120,20,0)'); c.fillStyle = g; c.fillRect(0, 0, 128, 128); });
 const POCA = new THREE.ShaderMaterial({
-  transparent: true, depthWrite: false, uniforms: { tempo: TEMPO },
+  transparent: true, depthWrite: false, uniforms: { tempo: TEMPO, cantos: RUIDO },
   vertexShader: 'varying vec2 q; void main(){ q = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
   fragmentShader: `varying vec2 q; uniform float tempo;${GRAMA}
     void main(){ float n = ruido(q * 3.5 + tempo * .6) * .6 + ruido(q * 8. - tempo) * .4, r = length(q) + (n - .5) * .35;

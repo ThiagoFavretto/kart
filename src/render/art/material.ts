@@ -31,6 +31,30 @@ export function pintura(o: { balanco?: boolean; contorno?: number } = {}): Pintu
   return m;
 }
 export const TEMPO = { value: 0 };
+
+const SORTEIO = 'fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453)';
+/** Sorteios dos quatro cantos de cada casa do ruído. Calculados uma vez; sem isto, cada ponto do chão refaz 16 a 30 senos. */
+export const RUIDO = { value: null as THREE.Texture | null };
+/** Desenha a tabela na própria placa, com a conta original: o desenho do chão continua o mesmo. */
+export function preparaRuido(r: THREE.WebGLRenderer): void {
+  const alvo = new THREE.WebGLRenderTarget(256, 256, { type: THREE.HalfFloatType, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter, depthBuffer: false, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
+  const mat = new THREE.ShaderMaterial({
+    depthTest: false, depthWrite: false, toneMapped: false,
+    vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }',
+    fragmentShader: `float h(vec2 p){ return ${SORTEIO}; }
+      void main(){ vec2 i = floor(gl_FragCoord.xy); i -= 256. * step(128., i); gl_FragColor = vec4(h(i), h(i + vec2(1, 0)), h(i + vec2(0, 1)), h(i + vec2(1, 1))); }`,
+  });
+  const cena = new THREE.Scene(), quadro = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+  quadro.frustumCulled = false; cena.add(quadro);
+  r.setRenderTarget(alvo); r.render(cena, new THREE.Camera()); r.setRenderTarget(null);
+  mat.dispose(); quadro.geometry.dispose();
+  RUIDO.value = alvo.texture;
+}
+/** Ruído suave para os shaders; o material precisa do uniforme `cantos`, que é RUIDO. */
+export const GRAMA = `
+  uniform highp sampler2D cantos;
+  float ruido(vec2 p){ vec2 i = floor(p), f = p - i; f = f * f * (3. - 2. * f); vec4 c = texelFetch(cantos, ivec2(i) & 255, 0);
+    return mix(mix(c.x, c.y, f.x), mix(c.z, c.w, f.x), f.y); }`;
 const BALANCO = `
 #ifdef USE_INSTANCING
   float fase = tempo * 1.6 + instanceMatrix[3].x * .35 + instanceMatrix[3].z * .27;

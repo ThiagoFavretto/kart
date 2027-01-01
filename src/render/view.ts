@@ -8,7 +8,7 @@ import { handModel, itemModel, kartModel, type KartModel, plantModel, SCALE, thi
 import { Graos, Marcas, onda } from './art/efeitos.ts';
 import { Acabamento, ajusta, ambiente, CEU } from './art/luz.ts';
 import { forma } from './art/loja.ts';
-import { pintura, TEMPO } from './art/material.ts';
+import { pintura, preparaRuido, TEMPO } from './art/material.ts';
 import { Perigos } from './perigos.ts';
 import { buildScenery, HAZE, type Scenery } from './scenery.ts';
 
@@ -41,6 +41,11 @@ export class View {
   private boxes!: THREE.InstancedMesh;
   private symbols!: THREE.InstancedMesh;
   private coins!: THREE.InstancedMesh;
+  /** Moedas distantes, com o modelo simples. */
+  private coinsFar!: THREE.InstancedMesh;
+  /** Lugar de cada caixa e moeda, em metros. */
+  private spots: { boxes: THREE.Vector3[]; coins: THREE.Vector3[] } = { boxes: [], coins: [] };
+  private readonly olha = new THREE.Vector3();
   /** Ondas em ação: a área desenhada é a que atinge. */
   private waves: { kart: number; age: number; mesh: THREE.Group; mat: THREE.ShaderMaterial }[] = [];
   private readonly sparks = new Graos();
@@ -66,6 +71,7 @@ export class View {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     ajusta(this.renderer);
+    preparaRuido(this.renderer);
     this.light = this.scene.environment = ambiente(this.renderer);
     this.scene.environmentIntensity = 1;
     this.scene.fog = new THREE.Fog(HAZE, 110, 900);
@@ -92,7 +98,7 @@ export class View {
     this.me = me;
     if (this.sceneryFor !== world.track) { if (this.scenery) this.scene.remove(this.scenery.group); this.scenery = buildScenery(world.track); this.scene.add(this.scenery.group); if (this.hazards) this.scene.remove(this.hazards.group); this.hazards = new Perigos(world.track, this.sparks); this.scene.add(this.hazards.group); this.sunk = false; this.climate(); { const t = world.track.theme, l = this.scenery.clima?.luz; if (l && !this.lights.has(t)) this.lights.set(t, ambiente(this.renderer, l)); this.scene.environment = this.lights.get(t) ?? this.light; } this.marks.limpa(); this.sceneryFor = world.track; }
     this.race.clear();
-    for (const m of [this.boxes, this.symbols, this.coins]) m?.dispose();
+    for (const m of [this.boxes, this.symbols, this.coins, this.coinsFar]) m?.dispose();
     this.things.clear();
     this.visits = [];
     this.waves = [];
@@ -121,7 +127,10 @@ export class View {
     this.boxes = new THREE.InstancedMesh(forma('i_caixa.vidro'), GLASS, n);
     this.symbols = new THREE.InstancedMesh(forma('i_caixa.simbolo'), SCULPT, n);
     this.coins = new THREE.InstancedMesh(forma('i_moeda.tudo'), SCULPT, world.track.coins.length);
-    for (const m of [this.symbols, this.boxes, this.coins]) { m.frustumCulled = false; m.castShadow = true; this.race.add(m); }
+    this.coinsFar = new THREE.InstancedMesh(forma('i_moeda.tudo', true), SCULPT, world.track.coins.length);
+    const lugar = ({ s, d, b }: Spot) => { const p = world.track.place(s, d, b); return new THREE.Vector3(p.x, p.y, p.z).multiplyScalar(SCALE); };
+    this.spots = { boxes: world.track.boxes.map(lugar), coins: world.track.coins.map(lugar) };
+    for (const m of [this.symbols, this.boxes, this.coins, this.coinsFar]) { m.frustumCulled = false; m.castShadow = true; this.race.add(m); }
     this.boxes.renderOrder = 2;
     this.snapshot();
     this.camYaw = me.yaw;
@@ -165,13 +174,13 @@ export class View {
     TEMPO.value = this.time;
     const { world } = this;
     world.karts.forEach((k, i) => this.drawKart(k, i, alpha, dt));
-    this.drawPickups();
     this.drawThings();
     this.hazards?.update(world.t + alpha, dt, this.camera.position, this.me.under);
     this.drawVisits(dt);
     this.drawWaves(dt);
     this.sparks.step(dt);
     this.follow(alpha, dt);
+    this.drawPickups();
     this.scenery?.update(this.camera.position);
     this.finish.render(dt);
   }
@@ -396,26 +405,26 @@ export class View {
   }
 
   private drawPickups(): void {
-    const { tmp, world } = this, { track } = world;
-    const put = (mesh: THREE.InstancedMesh, i: number, { s, d, b }: Spot, up: number, size: number, tilt: number, turn = i) => {
-      const p = track.place(s, d, b);
-      tmp.position.set(p.x * SCALE, p.y * SCALE + up, p.z * SCALE);
+    const { tmp, world, spots } = this, { track } = world, cam = this.camera.position, frente = this.camera.getWorldDirection(this.olha);
+    // Atrás da câmera ninguém vê; a folga cobre a sombra e o giro rápido da vista.
+    const visto = (p: THREE.Vector3) => (p.x - cam.x) * frente.x + (p.z - cam.z) * frente.z > -12;
+    const put = (mesh: THREE.InstancedMesh, p: THREE.Vector3, up: number, tilt: number, turn: number) => {
+      tmp.position.set(p.x, p.y + up, p.z);
       tmp.rotation.set(tilt, this.time * 1.8 + turn, tilt);
-      tmp.scale.setScalar(size);
+      tmp.scale.setScalar(1);
       tmp.updateMatrix();
-      mesh.setMatrixAt(i, tmp.matrix);
+      mesh.setMatrixAt(mesh.count++, tmp.matrix);
     };
-    let top = track.boxes.length;
+    const { boxes, symbols, coins, coinsFar } = this;
+    boxes.count = symbols.count = coins.count = coinsFar.count = 0;
     track.boxes.forEach((b, i) => {
-      const up = (b.double ? 0.95 : 1.3) + Math.sin(this.time * 2 + i) * 0.1, size = world.boxes[i]! > 0 ? 0 : 1, tilt = b.double ? 0 : 0.5;
-      put(this.boxes, i, b, up, size, tilt);
-      put(this.symbols, i, b, up, size, 0);
-      if (!b.double) return;
-      put(this.boxes, top, b, up + 1.5, size, tilt, i);
-      put(this.symbols, top++, b, up + 1.5, size, 0, i);
+      const p = spots.boxes[i]!;
+      if (world.boxes[i]! > 0 || !visto(p)) return;
+      const up = (b.double ? 0.95 : 1.3) + Math.sin(this.time * 2 + i) * 0.1, tilt = b.double ? 0 : 0.5;
+      for (let n = 0; n < (b.double ? 2 : 1); n++) { put(boxes, p, up + n * 1.5, tilt, i); put(symbols, p, up + n * 1.5, 0, i); }
     });
-    track.coins.forEach((c, i) => put(this.coins, i, c, 0.9, world.coins[i]! > 0 ? 0 : 1, 0));
-    this.boxes.instanceMatrix.needsUpdate = this.symbols.instanceMatrix.needsUpdate = this.coins.instanceMatrix.needsUpdate = true;
+    spots.coins.forEach((p, i) => { if (!(world.coins[i]! > 0) && visto(p)) put(p.distanceToSquared(cam) < 900 ? coins : coinsFar, p, 0.9, 0, i); });
+    for (const m of [boxes, symbols, coins, coinsFar]) { m.visible = m.count > 0; if (m.visible) m.instanceMatrix.needsUpdate = true; }
   }
 
   private drawThings(): void {

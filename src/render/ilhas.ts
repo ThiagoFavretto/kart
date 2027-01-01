@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { BASE, HOOP, type Hoop, type Pad, type Track } from '../sim/track.ts';
 import { CEU } from './art/luz.ts';
-import { pintura, TEMPO } from './art/material.ts';
+import { GRAMA, pintura, RUIDO, TEMPO } from './art/material.ts';
 import { ruido } from './encosta.ts';
 import { SCALE } from './models.ts';
-import { canvas, coberto, dice, gate, GRAMA, lados, malha, Mata, type MataOpcoes, mix, NUVEM, onTrack, pad, ramp, type Relevo, ribbon, roads, type Scenery, sky, smooth, spot, stands, vira, vizinhos } from './scenery.ts';
+import { ATRAS, canvas, coberto, dice, gate, lados, malha, Mata, type MataOpcoes, mix, NUVEM, onTrack, pad, parado, pedacos, ramp, type Relevo, ribbon, roads, type Scenery, sky, smooth, spot, stands, vira, vizinhos } from './scenery.ts';
 
 /** Ilhas do Vento: ilhas soltas sobre um mar de nuvens, passarelas seguras por balões, moinhos e argolas. */
 const MAR = -30, NEVOA = 0xffe3cf;
@@ -13,6 +13,7 @@ const MAR = -30, NEVOA = 0xffe3cf;
 function solo(pedra: boolean): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95, side: THREE.DoubleSide });
   m.onBeforeCompile = (s) => {
+    s.uniforms.cantos = RUIDO;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMundo; varying float vAlto;').replace('#include <begin_vertex>', `#include <begin_vertex>
       vec4 mundo = vec4(position, 1.);
       #ifdef USE_INSTANCING
@@ -181,10 +182,10 @@ function argola(track: Track, h: Hoop): THREE.Object3D {
 }
 
 /** Mar de nuvens: ondas largas de verdade, franja pintada. */
-function mar(cx: number, cz: number): THREE.Mesh {
+function mar(cx: number, cz: number): THREE.Group {
   const geo = new THREE.PlaneGeometry(2800, 2800, 180, 180).rotateX(-Math.PI / 2).translate(cx, MAR, cz);
   const mat = new THREE.ShaderMaterial({
-    fog: false, uniforms: { tempo: TEMPO, haze: { value: new THREE.Color(NEVOA) }, sol: { value: CEU.sol } },
+    fog: false, uniforms: { tempo: TEMPO, cantos: RUIDO, haze: { value: new THREE.Color(NEVOA) }, sol: { value: CEU.sol } },
     vertexShader: `varying vec3 p; varying float h; uniform float tempo;${GRAMA}
       float monte(vec2 q){ q += tempo * vec2(.010, .006); float a = ruido(q), b = ruido(q * 2.3 + 5.), c = ruido(q * 5.1 + 9.); return pow(a, 1.4) * .6 + b * .28 + c * .14; }
       void main(){ p = position; h = monte(p.xz * .018); p.y += h * 16. - 8.; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`,
@@ -200,15 +201,16 @@ function mar(cx: number, cz: number): THREE.Mesh {
         #include <colorspace_fragment>
       }`,
   });
-  const m = new THREE.Mesh(geo, mat);
-  m.frustumCulled = false;
-  return m;
+  // As ondas sobem e descem até 8 m além da malha parada.
+  const g = pedacos(geo, mat, 180, 9);
+  for (const m of g.children) m.renderOrder = ATRAS.mar;
+  return g;
 }
 
 /** Cascata que cai da beira de uma ilha e se desfaz nas nuvens. */
 function cascata(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { tempo: TEMPO },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { tempo: TEMPO, cantos: RUIDO },
     vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: `varying vec2 v; uniform float tempo;${GRAMA}
       void main(){ vec2 p = vec2(v.x * 9., v.y * 16. + tempo * 5.); float n = ruido(p * vec2(1.6, .3)) * .6 + ruido(p * vec2(4., .6) + 9.) * .4;
@@ -316,7 +318,7 @@ export function buildIslands(track: Track): Scenery {
   }
   const r = dice(17), anel = (n: number, de: number, ate: number, baixo: number, alto: number, t: number) => Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2 + r() * 0.3, d = de + r() * (ate - de); return spot(Math.cos(a) * d, baixo + r() * (alto - baixo), 47 + Math.sin(a) * d, r() * 6, t * (0.7 + r() * 0.8)); });
   mata('c_nuvem.tudo', [...anel(26, 480, 900, 70, 230, 5.5), ...anel(46, 330, 900, MAR - 6, MAR + 2, 6)], { mat: bruma(), sombra: false, perto: 0, some: 4000 });
-  group.traverse((o) => { o.updateMatrix(); if (!gira.includes(o)) o.matrixAutoUpdate = false; });
+  parado(group, gira);
   return {
     group, ceu, lago: null, clima: { nevoa: NEVOA, perto: 110, longe: 1150, sol: 0xffe2b8, forca: 2.9, ambiente: 0.95, luz: { alto: 0x2f6fd6, meio: 0x8fc0f5, baixo: 0xffe3cf, chao: 0xd9c9dc } },
     update(cam) { for (const m of matas) m.update(cam); gira.forEach((g, i) => { g.rotation.z = TEMPO.value * (0.5 + (i % 5) * 0.1); }); },

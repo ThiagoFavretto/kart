@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BASE, type Track, VERGE } from '../sim/track.ts';
-import { pintura } from './art/material.ts';
+import { GRAMA, pintura, RUIDO } from './art/material.ts';
 import { Encosta, ruido } from './encosta.ts';
 import { SCALE } from './models.ts';
-import { canvas, coberto, dice, gate, GRAMA, Mata, type MataOpcoes, mix, NUVEM, pad, ramp, ribbon, roads, type Scenery, sky, smooth, spot, stands, terrain, water } from './scenery.ts';
+import { canvas, coberto, dice, gate, Mata, type MataOpcoes, mix, NUVEM, pad, parado, ramp, ribbon, roads, type Scenery, sky, smooth, spot, stands, terrain, water } from './scenery.ts';
 
 /** Ruínas dos Colossos: selva, pirâmides em degraus e um desfiladeiro com rio. */
 function selva(nivel: number): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95, side: THREE.DoubleSide });
   m.onBeforeCompile = (s) => {
+    s.uniforms.cantos = RUIDO;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMundo; varying vec3 vNm;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMundo = (modelMatrix * vec4(position, 1.)).xyz; vNm = normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vMundo; varying vec3 vNm;${GRAMA}`).replace('#include <map_fragment>', `
       vec2 w = vMundo.xz; float perto = smoothstep(80., 6., length(vViewPosition));
@@ -124,6 +125,6 @@ export function buildRuins(track: Track): Scenery {
   };
   for (const [nome, lista] of Object.entries(L)) mata(nome, lista, O[nome]);
   mata('c_nuvem.tudo', Array.from({ length: 26 }, (_, i) => { const a = (i / 26) * 6.283 + r() * 0.2, d = 460 + r() * 330; return spot(Math.cos(a) * d, 120 + r() * 130, Math.sin(a) * d, r() * 6, 4.2 + r() * 4.5); }), { mat: NUVEM, sombra: false, perto: 2000, some: 4000 });
-  group.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
+  parado(group);
   return { group, ceu, lago: null, clima: { nevoa: 0xd9dcae, perto: 70, longe: 760, sol: 0xffe6b0, forca: 2.9, ambiente: 0.95 }, update(cam) { for (const m of matas) m.update(cam); } };
 }

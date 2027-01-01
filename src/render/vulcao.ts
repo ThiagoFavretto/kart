@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { BASE, type Track } from '../sim/track.ts';
-import { TEMPO } from './art/material.ts';
+import { GRAMA, RUIDO, TEMPO } from './art/material.ts';
 import { Encosta, ruido } from './encosta.ts';
 import { SCALE } from './models.ts';
-import { canvas, coberto, dice, gate, GRAMA, lados, Mata, type MataOpcoes, mix, pad, ramp, ribbon, roads, type Scenery, sky, smooth, spot, stands, terrain, vira } from './scenery.ts';
+import { ATRAS, canvas, coberto, dice, gate, lados, Mata, type MataOpcoes, mix, pad, parado, ramp, ribbon, roads, type Scenery, sky, smooth, spot, stands, terrain, vira } from './scenery.ts';
 
 /** Vulcão Fornalha: encostas de basalto, mar de lava e o cone que solta fumaça. */
 const LAVA = `
@@ -27,9 +27,9 @@ function marDeLava(nivel: number): THREE.Mesh {
         #include <fog_fragment>
       }`,
   });
-  mat.uniforms.tempo = TEMPO;
+  mat.uniforms.tempo = TEMPO; mat.uniforms.cantos = RUIDO;
   const o = new THREE.Mesh(new THREE.PlaneGeometry(1500, 1500).rotateX(-Math.PI / 2), mat);
-  o.position.set(-60, nivel, 60);
+  o.position.set(-60, nivel, 60); o.renderOrder = ATRAS.mar;
   return o;
 }
 
@@ -37,6 +37,7 @@ function marDeLava(nivel: number): THREE.Mesh {
 function basalto(nivel: number, cratera: { x: number; z: number; y: number; r: number }): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95, side: THREE.DoubleSide });
   m.onBeforeCompile = (s) => {
+    s.uniforms.cantos = RUIDO;
     s.uniforms.tempo = TEMPO;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMundo; varying vec3 vNm;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMundo = (modelMatrix * vec4(position, 1.)).xyz; vNm = normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vMundo; varying vec3 vNm; uniform float tempo; vec3 quente;${GRAMA}${LAVA}`)
@@ -130,14 +131,14 @@ export function buildVolcano(track: Track): Scenery {
   group.add(fumaca(cratera));
   // Boca do vulcão, cheia de lava.
   const boca = new THREE.Mesh(new THREE.CircleGeometry(cratera.r * 0.95, 32).rotateX(-Math.PI / 2), (marDeLava(0).material as THREE.Material)); boca.position.set(cratera.x, cratera.y - 7, cratera.z); group.add(boca);
-  group.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
+  parado(group);
   return { group, ceu, lago: null, clima: { nevoa: 0xc9694a, perto: 70, longe: 720, sol: 0xffc08a, forca: 2.3, ambiente: 0.85, luz: { alto: 0x4a2a4c, meio: 0xa8584e, baixo: 0xffb27a, chao: 0x9a3c1c } }, update(cam) { for (const m of matas) m.update(cam); } };
 }
 
 /** Coluna de fumaça do cone, com a base iluminada pela lava. */
 function fumaca(c: { x: number; y: number; z: number; r: number }): THREE.Mesh {
   const mat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, uniforms: { tempo: TEMPO },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, uniforms: { tempo: TEMPO, cantos: RUIDO },
     vertexShader: `varying vec2 v; varying float b; uniform float tempo; void main(){ v = uv; vec3 p = position; float h = uv.y; p.xz *= 1. + .1 * sin(h * 9. - tempo * .5) ; p.x += h * h * 60.; p.z += sin(h * 4. - tempo * .2) * 6. * h;
       vec4 m = modelViewMatrix * vec4(p, 1.); b = abs(normalize(normalMatrix * normal).z); gl_Position = projectionMatrix * m; }`,
     fragmentShader: `varying vec2 v; varying float b; uniform float tempo;${GRAMA}

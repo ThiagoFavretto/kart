@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { BASE, type Sample, type Track, VERGE } from '../sim/track.ts';
 import { forma } from './art/loja.ts';
 import { CEU } from './art/luz.ts';
-import { pintura, TEMPO } from './art/material.ts';
+import { GRAMA, pintura, RUIDO, TEMPO } from './art/material.ts';
 import { buildIslands } from './ilhas.ts';
 import { buildRuins } from './ruinas.ts';
 import { buildVolcano } from './vulcao.ts';
@@ -35,7 +35,7 @@ function buildMeadow(track: Track): Scenery {
   plants(track, chao, mata);
   roadside(track, chao, mata);
   landmarks(track, chao, mata, group, gira);
-  group.traverse((o) => { o.updateMatrix(); if (!gira.includes(o)) o.matrixAutoUpdate = false; });
+  parado(group, gira);
   return {
     group, ceu, lago: null,
     update(cam) {
@@ -109,10 +109,6 @@ class Chao implements Relevo {
   }
 }
 
-export const GRAMA = `
-  float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  float ruido(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
-    return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }`;
 let gramaMat: THREE.MeshStandardMaterial | null = null;
 /** Grama pintada pela posição no mundo: terreno e beira da pista usam a mesma, sem emenda. */
 function grass(): THREE.MeshStandardMaterial {
@@ -128,6 +124,7 @@ function grass(): THREE.MeshStandardMaterial {
   }, false);
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95, side: THREE.DoubleSide });
   m.onBeforeCompile = (s) => {
+    s.uniforms.cantos = RUIDO;
     s.uniforms.folhas = { value: folhas };
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMundo; varying vec3 vNm;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMundo = (modelMatrix * vec4(position, 1.)).xyz; vNm = normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vMundo; varying vec3 vNm; uniform sampler2D folhas;${GRAMA}`)
@@ -149,21 +146,42 @@ function grass(): THREE.MeshStandardMaterial {
   return (gramaMat = m);
 }
 
-export function terrain(chao: Relevo, mat: THREE.Material, N = 200, cx = 0, cz = -130): THREE.Mesh {
+/** Divide uma malha em grade N por N em pedaços que somem sozinhos fora da vista; os vértices são os mesmos. */
+export function pedacos(geo: THREE.BufferGeometry, mat: THREE.Material, N: number, folga = 0, K = 5): THREE.Group {
+  const g = new THREE.Group(), idx = geo.index!.array, pos = geo.getAttribute('position') as THREE.BufferAttribute, v = new THREE.Vector3();
+  for (let a = 0; a < K; a++) for (let b = 0; b < K; b++) {
+    const lista: number[] = [], caixa = new THREE.Box3();
+    for (let j = Math.floor((a * N) / K); j < Math.floor(((a + 1) * N) / K); j++) for (let i = Math.floor((b * N) / K); i < Math.floor(((b + 1) * N) / K); i++) {
+      const o = (j * N + i) * 6;
+      for (let k = 0; k < 6; k++) { lista.push(idx[o + k]!); caixa.expandByPoint(v.fromBufferAttribute(pos, idx[o + k]!)); }
+    }
+    const p = new THREE.BufferGeometry();
+    for (const [nome, at] of Object.entries(geo.attributes)) p.setAttribute(nome, at);
+    p.setIndex(lista);
+    p.boundingBox = caixa.expandByScalar(folga); p.boundingSphere = caixa.getBoundingSphere(new THREE.Sphere());
+    g.add(new THREE.Mesh(p, mat));
+  }
+  return g;
+}
+/** Ordem de desenho do que fica atrás: o fundo só pinta onde nada mais próximo já pintou. */
+export const ATRAS = { chao: 1, mar: 2, ceu: 3 };
+
+export function terrain(chao: Relevo, mat: THREE.Material, N = 200, cx = 0, cz = -130): THREE.Group {
   const R = 760, geo = new THREE.PlaneGeometry(2, 2, N, N).rotateX(-Math.PI / 2), p = geo.getAttribute('position') as THREE.BufferAttribute;
   // Malha mais fina no centro, onde se corre.
   const warp = (u: number) => u * (0.34 + 0.66 * u * u) * R;
   for (let i = 0; i < p.count; i++) { const x = warp(p.getX(i)) + cx, z = warp(p.getZ(i)) + cz; p.setXYZ(i, x, chao.altura(x, z), z); }
   geo.computeVertexNormals();
-  const m = new THREE.Mesh(geo, mat);
-  m.receiveShadow = true;
-  return m;
+  const g = pedacos(geo, mat, N);
+  for (const m of g.children) { m.receiveShadow = true; m.renderOrder = ATRAS.chao; }
+  return g;
 }
 
 /** Espelho d'água; o terreno decide onde ele aparece. */
 export function water(chao: Relevo, nivel: number, area: { x: number; z: number; w: number; l: number }): THREE.Mesh {
-  const mat = new THREE.MeshStandardMaterial({ color: 0x1b93c9, roughness: 0.07, metalness: 0.1, transparent: true, side: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardMaterial({ color: 0x1b93c9, roughness: 0.07, metalness: 0.1, transparent: true, side: THREE.DoubleSide, forceSinglePass: true });
   mat.onBeforeCompile = (s) => {
+    s.uniforms.cantos = RUIDO;
     s.uniforms.tempo = TEMPO;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMundo; attribute float fundo; varying float vFundo;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMundo = (modelMatrix * vec4(position, 1.)).xyz; vFundo = fundo;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vMundo; varying float vFundo; uniform float tempo;${GRAMA}
@@ -394,10 +412,11 @@ export function gate(track: Track): THREE.Object3D {
 
 // ---------- cópias ----------
 export interface MataOpcoes { mat?: THREE.Material; some?: number; perto?: number; sombra?: boolean; cores?: number[]; fixa?: boolean; /** Lado do bloco, em metros. */ bloco?: number }
-/** Muitas cópias de um modelo, em blocos que trocam de detalhe e somem com a distância. */
+interface Bloco { c: THREE.Vector3; r: number; perto: THREE.InstancedMesh; longe: THREE.InstancedMesh; m: Float32Array; cor: Float32Array | null; /** Quais cópias estão detalhadas. */ quais: Uint8Array; n: number }
+/** Muitas cópias de um modelo, em blocos que somem com a distância. Dentro do bloco, só as cópias próximas usam o modelo detalhado. */
 export class Mata {
   readonly group = new THREE.Group();
-  private readonly blocos: { c: THREE.Vector3; r: number; perto: THREE.InstancedMesh; longe: THREE.InstancedMesh }[] = [];
+  private readonly blocos: Bloco[] = [];
   private readonly o: MataOpcoes;
   constructor(nome: string, spots: THREE.Matrix4[], o: MataOpcoes) {
     this.o = o;
@@ -414,16 +433,47 @@ export class Mata {
         return m;
       };
       const perto = cria(false), longe = cria(true), b = perto.boundingSphere!;
-      this.blocos.push({ c: b.center, r: b.radius, perto, longe });
+      perto.count = 0;
+      this.blocos.push({ c: b.center, r: b.radius, perto, longe, m: (longe.instanceMatrix.array as Float32Array).slice(), cor: longe.instanceColor ? (longe.instanceColor.array as Float32Array).slice() : null, quais: new Uint8Array(lista.length), n: 0 });
     }
   }
   update(cam: THREE.Vector3): void {
+    const { perto = 28, some = 700 } = this.o;
     for (const b of this.blocos) {
-      const d = Math.max(0, cam.distanceTo(b.c) - b.r), near = d < (this.o.perto ?? 28);
-      b.perto.visible = near;
-      b.longe.visible = !near && d < (this.o.some ?? 700);
+      const d = Math.max(0, cam.distanceTo(b.c) - b.r), near = d < perto;
+      if (near || b.n) this.separa(b, cam, near ? perto : 0);
+      b.perto.visible = b.n > 0;
+      b.longe.visible = b.n < b.quais.length && d < some;
+      // Junto do kart, a cópia simples também faz sombra.
+      b.longe.castShadow = near && (this.o.sombra ?? true);
     }
   }
+  /** Reparte as cópias entre o modelo detalhado e o simples; só mexe na memória da placa quando alguma troca. */
+  private separa(b: Bloco, cam: THREE.Vector3, perto: number): void {
+    const { m, quais } = b, N = quais.length, todos = perto > 1000;
+    let mudou = false;
+    for (let i = 0; i < N; i++) {
+      const o = i * 16, x = m[o + 12]! - cam.x, y = m[o + 13]! - cam.y, z = m[o + 14]! - cam.z;
+      // A folga evita que a cópia fique trocando no limite.
+      const raio = perto * (quais[i] ? 1.45 : 1.3) + 4, q = perto > 0 && (todos || x * x + y * y + z * z < raio * raio) ? 1 : 0;
+      if (q !== quais[i]) { quais[i] = q; mudou = true; }
+    }
+    if (!mudou) return;
+    let p = 0, l = 0;
+    for (let i = 0; i < N; i++) {
+      const alvo = quais[i] ? b.perto : b.longe, k = quais[i] ? p++ : l++;
+      (alvo.instanceMatrix.array as Float32Array).set(m.subarray(i * 16, i * 16 + 16), k * 16);
+      if (b.cor) (alvo.instanceColor!.array as Float32Array).set(b.cor.subarray(i * 3, i * 3 + 3), k * 3);
+    }
+    b.n = b.perto.count = p; b.longe.count = l;
+    for (const q of [b.perto, b.longe]) { q.instanceMatrix.needsUpdate = true; if (q.instanceColor) q.instanceColor.needsUpdate = true; }
+  }
+}
+/** O cenário não sai do lugar: calcula as posições uma vez e, a cada quadro, só refaz as peças que giram. */
+export function parado(group: THREE.Group, gira: THREE.Object3D[] = []): void {
+  group.traverse((o) => { o.updateMatrix(); if (!gira.includes(o)) o.matrixAutoUpdate = false; });
+  group.updateMatrixWorld(true);
+  group.updateMatrixWorld = () => { for (const g of gira) g.updateMatrixWorld(); };
 }
 export type Planta = (nome: string, m: THREE.Matrix4[], o?: MataOpcoes) => void;
 const EIXO_Y = new THREE.Vector3(0, 1, 0);
@@ -584,6 +634,6 @@ export function sky(cor: { alto: number; meio: number; baixo: number } = { alto:
       }`,
   });
   const m = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 20), mat);
-  m.renderOrder = -10;
+  m.renderOrder = ATRAS.ceu;
   return m;
 }

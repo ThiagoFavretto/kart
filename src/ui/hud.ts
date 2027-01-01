@@ -18,7 +18,8 @@ export class Hud {
   private last = new Map<string, string>();
   private bigTimer = 0;
   private noteTimer = 0;
-  private paths: [number, number][][] = [];
+  private readonly fundo = document.createElement('canvas');
+  private tela: CanvasRenderingContext2D | null = null;
   private frame = 0;
   private readonly ink = new Ink();
 
@@ -31,7 +32,7 @@ export class Hud {
     const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
     const k = 312 / Math.max(x1 - x0, z1 - z0);
     this.at = (x, z) => [180 + (x - (x0 + x1) / 2) * k, 180 + (z - (z0 + z1) / 2) * k];
-    this.paths = world.track.lanes.map((l) => l.samples.map((s) => this.at(s.x, s.z)));
+    this.traca(world);
   }
   private at: (x: number, z: number) => [number, number] = () => [0, 0];
 
@@ -121,26 +122,32 @@ export class Hud {
     });
   }
 
-  private map(world: World, me: Kart): void {
-    const c = $<HTMLCanvasElement>('map').getContext('2d')!;
-    c.clearRect(0, 0, 360, 360);
+  /** O traçado não muda durante a corrida: fica pronto em uma imagem. */
+  private traca(world: World): void {
+    this.fundo.width = this.fundo.height = 360;
+    const c = this.fundo.getContext('2d')!;
     c.lineJoin = 'round';
     for (const [w, s] of [[22, 'rgba(20,35,63,.65)'], [13, '#fff']] as const) {
       c.lineWidth = w; c.strokeStyle = s;
-      this.paths.forEach((path, b) => {
+      world.track.lanes.forEach((l, b) => {
         c.beginPath();
-        for (const p of path) c.lineTo(...p);
+        for (const p of l.samples) c.lineTo(...this.at(p.x, p.z));
         if (!b) c.closePath();
         c.stroke();
       });
     }
+    const s = world.track.at(0), [fx, fy] = this.at(s.x, s.z);
+    c.fillStyle = '#ff7a1a';
+    c.fillRect(fx - 3, fy - 10, 6, 20);
+  }
+
+  private map(world: World, me: Kart): void {
+    const c = (this.tela ??= $<HTMLCanvasElement>('map').getContext('2d')!);
+    c.clearRect(0, 0, 360, 360);
+    c.drawImage(this.fundo, 0, 0);
     const spot = (x: number, z: number, r: number, color: string, line: string) => {
       c.beginPath(); c.arc(...this.at(x, z), r, 0, 7); c.fillStyle = color; c.fill(); c.lineWidth = 3; c.strokeStyle = line; c.stroke();
     };
-    const s = world.track.at(0);
-    c.fillStyle = '#ff7a1a';
-    const [fx, fy] = this.at(s.x, s.z);
-    c.fillRect(fx - 3, fy - 10, 6, 20);
     for (const k of world.karts) if (k !== me) spot(k.x, k.z, 8, hex(DRIVERS[k.driver]!.color), '#14233f');
     for (const e of world.things) if (e.kind === 'blue' || (e.kind === 'hunter' && e.target === me.id)) spot(e.x, e.z, 9, e.kind === 'blue' ? '#2f7bff' : '#e5262b', '#fff');
     spot(me.x, me.z, 12, hex(DRIVERS[me.driver]!.color), '#ff7a1a');

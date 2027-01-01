@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { BASE, type Track, VERGE } from '../sim/track.ts';
 import { forma } from './art/loja.ts';
-import { pintura, TEMPO } from './art/material.ts';
+import { GRAMA, pintura, RUIDO, TEMPO } from './art/material.ts';
 import { SCALE } from './models.ts';
-import { canvas, coberto, dice, gate, GRAMA, lados, malha, Mata, type MataOpcoes, mix, NUVEM, onTrack, pad, ramp, type Relevo, ribbon, roads, type Scenery, sky, smooth, spot, stands, terrain, vira, water } from './scenery.ts';
+import { canvas, coberto, dice, gate, lados, malha, Mata, type MataOpcoes, mix, NUVEM, onTrack, pad, parado, ramp, type Relevo, ribbon, roads, type Scenery, sky, smooth, spot, stands, terrain, vira, water } from './scenery.ts';
 
 /** Cânion das Cachoeiras: paredões em camadas, lago de mergulho, ponte sobre a largada e cachoeiras. */
 const V = VERGE * SCALE;
@@ -73,6 +73,7 @@ function rocha(nivel: number): THREE.MeshStandardMaterial {
   if (rochaMat) return rochaMat;
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95, side: THREE.DoubleSide });
   m.onBeforeCompile = (s) => {
+    s.uniforms.cantos = RUIDO;
     s.uniforms.tempo = TEMPO;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMundo; varying vec3 vNm;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMundo = (modelMatrix * vec4(position, 1.)).xyz; vNm = normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vMundo; varying vec3 vNm; uniform float tempo;${GRAMA}`)
@@ -123,7 +124,7 @@ function queda(alfa: number, comprida: number): THREE.ShaderMaterial {
       }`,
   });
 }
-const comTempo = (m: THREE.ShaderMaterial) => { m.uniforms.tempo = TEMPO; return m; };
+const comTempo = (m: THREE.ShaderMaterial) => { m.uniforms.tempo = TEMPO; m.uniforms.cantos = RUIDO; return m; };
 
 /** Cachoeira que escorre pelo relevo, a partir de um ponto da pista, olhando para fora dela. */
 function cascata(track: Track, vale: Vale, s: number, lado: 1 | -1, larga: number, b = 0): THREE.Mesh | null {
@@ -285,7 +286,7 @@ export function buildCanyon(track: Track): Scenery {
   enfeites(track, vale, mata);
   const cardume = peixes(track);
   group.add(cardume.mesh);
-  group.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false; });
+  parado(group);
   gc.updateMatrixWorld(true);
   return { group, ceu, lago: vale.nivel, cortina: new THREE.Vector3(0, 0, -7.5).applyMatrix4(gc.matrixWorld), update(cam) { for (const m of matas) m.update(cam); if (cam.y < vale.nivel + 8) cardume.nada(); } };
 }
