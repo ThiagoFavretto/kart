@@ -1,0 +1,85 @@
+// Unidades do MK8: distância em unidades, tempo em quadros (60/s). Fontes: docs/fontes.md.
+
+export const FPS = 60;
+export const LAPS = 3;
+export const MAX_KARTS = 12;
+export const MAX_COINS = 10;
+export const KART_RADIUS = 18; // decisão nossa
+
+export interface Stats { speed: number; accel: number; weight: number; handling: number; turbo: number }
+
+/** Tabelas de F1, 150cc, por nível de 1 a 20. */
+export const topSpeed = (lv: number, coins: number) => 7.5 + 0.025 * lv + 0.05 * Math.min(coins, MAX_COINS);
+export const accelLimit = (lv: number) => 0.03 + 0.005 * lv;
+export const accelRate = (lv: number) => 0.005 + 0.0005 * lv;
+export const steerRate = (lv: number) => (lv <= 10 ? 0.006 + 0.0005 * lv : 0.011 + 0.0004 * (lv - 10));
+export const driftRate = (lv: number) => (lv <= 10 ? 0.014 + 0.0005 * lv : 0.019 + 0.0003 * (lv - 10));
+export const massIdle = (lv: number) => 5 + lv;
+export const massFull = (lv: number) => 8 + 2 * lv;
+export const massBoost = (lv: number) => 30 + 15 * Math.floor((lv - 1) / 4);
+
+const LV1 = [280, 278, 276, 274, 272, 269, 266, 263, 260, 256, 252, 248, 244, 240, 235, 230, 223, 216, 208, 200];
+const LV2 = [590, 586, 582, 578, 574, 568, 562, 556, 550, 542, 534, 526, 518, 510, 500, 490, 476, 462, 446, 430];
+const LV3 = [900, 894, 888, 882, 876, 867, 858, 849, 840, 828, 816, 804, 792, 780, 765, 750, 729, 708, 684, 660];
+/** Limiares de carga dos três mini-turbos. */
+export const turboThreshold = (lv: number, stage: 1 | 2 | 3) => (stage === 1 ? LV1 : stage === 2 ? LV2 : LV3)[lv - 1]!;
+export const turboFrames = (lv: number, stage: 1 | 2 | 3) => (stage === 1 ? 20 + lv : stage === 2 ? 70 + 2 * lv : 120 + 3 * lv);
+export const turboPower = (lv: number) => 1.05 + 0.005 * lv;
+export const turboAccel = (lv: number) => 0.13 - 0.0005 * lv;
+export const jumpFrames = (lv: number) => 15 + lv;
+export const jumpPower = (lv: number) => 1.3 + 0.005 * lv;
+export const jumpAccel = (lv: number) => 0.22 - 0.001 * lv;
+
+export const CHARGE_FAST = 5; // F2
+export const CHARGE_SLOW = 2; // F2
+export const CHARGE_STICK = 0.5; // F2, valor do MK8 de Wii U; no Deluxe é um pouco maior
+export const DRIFT_START = 0.55; // F1
+export const DRIFT_KEEP = 0.5; // F1
+export const GRIP_ROAD = 0.75; // F1, SlipRt
+export const GRIP_DRIFT = 0.88; // decisão nossa
+export const OFFROAD = 0.5; // F1, terreno médio
+
+// Impulsos sem fonte numérica: decisão nossa.
+export const ITEM_BOOST = { frames: 80, power: 1.35, accel: 0.15 };
+export const PAD_BOOST = { frames: 55, power: 1.3, accel: 0.15 };
+export const DRAFT = { near: 45, far: 170, width: 26, charge: 70, frames: 50, power: 1.12, accel: 0.08 };
+export const GOLD_FRAMES = 450;
+
+/** Largada: F7. Quadros em relação ao "JÁ". */
+export const COUNTDOWN = 240;
+export const START_EARLY = -120;
+export const START_LATE = -60;
+export const START_BEST = 180;
+export const START_WORST = 30;
+export const START_POWER = 1.2; // decisão nossa
+export const STALL_FRAMES = 70; // decisão nossa
+
+export const STAR_FRAMES = 452; // F10: 7,54 s
+export const STAR_POWER = 1.1; // decisão nossa
+export const ROCKET_FRAMES = 260; // decisão nossa
+export const ROCKET_SPEED = 13; // decisão nossa
+export const SHRINK_FRAMES = 300; // decisão nossa
+export const ROLL_FRAMES = 150; // decisão nossa
+export const FINISH_WAIT = 30 * FPS; // F5
+
+export const GRAVITY = 0.18; // decisão nossa
+export const HOP = 1.6; // decisão nossa
+export const RAMP_JUMP = 4.2; // decisão nossa
+export const COINS_LOST = 3; // F8
+
+export type HitKind = 'disc' | 'oil' | 'blast' | 'storm' | 'wave' | 'star' | 'rocket';
+/** F1: quadros parado e, depois, invencível. */
+export const HIT: Record<HitKind, readonly [stop: number, safe: number]> = {
+  disc: [90, 91], oil: [90, 90], blast: [90, 90], storm: [60, 90], wave: [65, 56], star: [60, 60], rocket: [63, 56],
+};
+
+export interface Driver { name: string; color: number; accent: number; stats: Stats }
+/** Personagens próprios. Níveis: decisão nossa, entre os perfis leve e pesado de F6. */
+export const DRIVERS: readonly Driver[] = [
+  { name: 'Pipoca', color: 0xffc93c, accent: 0xff6b35, stats: { speed: 6, accel: 14, weight: 4, handling: 15, turbo: 15 } },
+  { name: 'Jabuti', color: 0x4fb477, accent: 0xf5e6a8, stats: { speed: 8, accel: 12, weight: 7, handling: 13, turbo: 13 } },
+  { name: 'Lina', color: 0xff5d8f, accent: 0xffffff, stats: { speed: 10, accel: 10, weight: 9, handling: 11, turbo: 12 } },
+  { name: 'Faísca', color: 0x3d8bfd, accent: 0xffe066, stats: { speed: 11, accel: 10, weight: 10, handling: 10, turbo: 10 } },
+  { name: 'Brasa', color: 0xe63946, accent: 0x2b2d42, stats: { speed: 14, accel: 7, weight: 14, handling: 7, turbo: 8 } },
+  { name: 'Trovão', color: 0x6a4c93, accent: 0x8ac926, stats: { speed: 16, accel: 5, weight: 17, handling: 5, turbo: 6 } },
+];

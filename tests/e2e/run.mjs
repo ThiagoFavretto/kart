@@ -1,0 +1,203 @@
+// Joga no Chrome de verdade: dirige pelo teclado, termina uma corrida e corre online com dois navegadores.
+// Uso: npm run build && npm run e2e. As capturas ficam em tests/e2e/out/.
+import assert from 'node:assert/strict';
+import { info, launch, open, OUT, serve, URL_SITE } from './lib.mjs';
+
+const say = (s) => console.log(s);
+const shot = (page, n) => page.screenshot({ path: `${OUT}${n}.png` });
+const until = (page, fn, arg, timeout = 30000) => page.waitForFunction(fn, arg, { timeout, polling: 50 });
+
+/** Piloto automático que aperta as teclas do jogo: segue o meio da pista, derrapa nas curvas e usa itens. */
+const autopilot = (page, on = true) => page.evaluate((on) => {
+  clearInterval(window.__pilot);
+  const held = new Set();
+  const key = (code, want) => {
+    if (want === held.has(code)) return;
+    held[want ? 'add' : 'delete'](code);
+    dispatchEvent(new KeyboardEvent(want ? 'keydown' : 'keyup', { code }));
+  };
+  if (!on) { for (const c of ['KeyW', 'KeyA', 'KeyD', 'Space', 'KeyE']) dispatchEvent(new KeyboardEvent('keyup', { code: c })); return; }
+  let n = 0;
+  window.__seen = {};
+  window.__pilot = setInterval(() => {
+    const { world, me } = window.__kart.race;
+    if (me.finish !== null) { clearInterval(window.__pilot); for (const c of [...held]) key(c, false); return; }
+    const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+    const aim = (far) => { const p = world.track.place(me.track.s + far, 0); return wrap(Math.atan2(p.x - me.x, p.z - me.z) - me.yaw); };
+    const e = aim(260), far = aim(620);
+    n++;
+    if (!window.__seen.turbo && me.boost > 0 && world.t > 300) window.__seen.turbo = true;
+    if (me.drift) window.__seen.drift = true;
+    if (me.stop > 0) window.__seen.hit = true;
+    key('KeyW', world.t > -120);
+    const drifting = held.has('Space');
+    const curve = Math.abs(far) > 0.5 && Math.sign(far) === Math.sign(e) && me.speed > 5.5;
+    key('Space', drifting ? me.drift === 0 ? curve : !(Math.abs(far) < 0.12 || Math.sign(far) !== me.drift) : curve && n % 4 === 0);
+    key('KeyA', e > 0.06);
+    key('KeyD', e < -0.06);
+    key('KeyE', !!me.slots[0] && me.slots[0].roll === 0 && n % 60 === 0);
+  }, 33);
+}, on);
+const table = (page) => page.$$eval('#table li', (l) => l.map((x) => x.textContent));
+const names = (rows) => rows.map((r) => r.replace(/\d+:\d+.*$|correndo$|não chegou$/, ''));
+
+async function controls(browser) {
+  const { page, errors } = await open(browser);
+  await shot(page, 'menu');
+  await page.fill('#name', 'Teste');
+  await page.click('#solo');
+  await until(page, () => window.__kart.race.world.t >= -115 && !window.__kart.demo);
+  await page.keyboard.down('KeyW');
+  await until(page, () => window.__kart.race.world.t > 3);
+  const go = await info(page);
+  assert.ok(go.boost > 0 && go.speed > 2, 'largada com impulso');
+  await shot(page, 'largada');
+  // Derrapagem com teclas reais, longe dos outros.
+  const place = (s, d = 0, speed = 7.5) => page.evaluate(([s, d, speed]) => {
+    const { me: k, world: w } = window.__kart.race, p = w.track.place(s * w.track.length, d);
+    Object.assign(k, { x: p.x, y: p.y, z: p.z, yaw: p.heading, dir: p.heading, speed, prog: s * w.track.length, stop: 0, safe: 600, drift: 0, charge: 0, boost: 0, respawn: 0 });
+    w.track.project(p.x, p.z, p.i, k.track);
+  }, [s, d, speed]);
+  await place(0.74, -110);
+  await page.keyboard.down('KeyA'); await page.keyboard.down('Space');
+  await until(page, () => window.__kart.race.me.drift === 1);
+  await shot(page, 'derrapagem');
+  await until(page, () => window.__kart.race.me.charge > 270 || window.__kart.race.me.drift === 0);
+  assert.equal((await info(page)).drift, 1, 'a derrapagem se mantém até o turbo');
+  await page.keyboard.up('Space'); await page.keyboard.up('KeyA');
+  await until(page, () => window.__kart.race.me.boost > 0 && window.__kart.race.me.drift === 0, null, 1000);
+  // Item segurado vira escudo e é lançado ao soltar.
+  await place(0.02);
+  await page.evaluate(() => { window.__kart.race.me.slots[0] = { item: 'oil', n: 1, roll: 0 }; });
+  await page.keyboard.down('KeyE');
+  await until(page, () => window.__kart.race.me.held === 'oil', null, 2000);
+  await shot(page, 'escudo');
+  await page.keyboard.up('KeyE');
+  await until(page, () => window.__kart.race.me.held === null, null, 2000);
+  // Queda da ponte e volta à pista.
+  const fall = await page.evaluate(() => { const t = window.__kart.race.world.track, i = t.samples.findIndex((s) => s.fall) + 6; return [i / t.samples.length, t.at(i).w / 2 + 40]; });
+  await place(...fall, 1);
+  await until(page, () => window.__kart.race.me.respawn > 0, null, 5000);
+  await until(page, () => { const k = window.__kart.race.me; return k.respawn === 0 && k.grounded && Math.abs(k.track.d) < k.track.w / 2; }, null, 8000);
+  // Pausa para o tempo; continuar retoma.
+  await page.keyboard.press('Escape');
+  const a = (await info(page)).t; await page.waitForTimeout(400);
+  assert.equal((await info(page)).t, a, 'pausa para a corrida');
+  await page.click('#resume');
+  await until(page, (t) => window.__kart.race.world.t > t + 10, a);
+  assert.deepEqual(errors, []);
+  await page.close();
+  say('ok controles: largada com impulso, derrapagem, escudo, queda, pausa');
+}
+
+async function solo(browser) {
+  const { page, errors } = await open(browser);
+  await page.click('#solo');
+  await autopilot(page);
+  await page.waitForTimeout(25000);
+  await shot(page, 'corrida');
+  await until(page, () => window.__kart.race.me.finish !== null, null, 240000);
+  await page.waitForSelector('#results:not([hidden])', { timeout: 8000 });
+  await until(page, () => window.__kart.race.world.ended, null, 60000);
+  await page.waitForTimeout(700);
+  await shot(page, 'resultado');
+  const rows = await table(page), i = await info(page), seen = await page.evaluate(() => window.__seen);
+  assert.equal(rows.length, 12);
+  assert.deepEqual(errors, []);
+  await page.close();
+  say(`ok corrida inteira: ${i.place}º em ${(i.finish / 60).toFixed(1)} s ${JSON.stringify(seen)}`);
+}
+
+async function online(browser) {
+  const a = await open(browser);
+  // O segundo jogador fica a 120 ms de ida e 120 ms de volta, como quem joga longe do servidor.
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const bp = await ctx.newPage(), errors = [];
+  bp.on('pageerror', (e) => errors.push(String(e)));
+  await bp.routeWebSocket(/:8787/, (ws) => {
+    const srv = ws.connectToServer();
+    ws.onMessage((m) => setTimeout(() => srv.send(m), 120));
+    srv.onMessage((m) => setTimeout(() => ws.send(m), 120));
+  });
+  await a.page.fill('#name', 'Ana');
+  await a.page.click('#create');
+  await a.page.waitForSelector('#lobby:not([hidden])');
+  const code = await a.page.textContent('#room');
+  await bp.goto(`${URL_SITE}?sala=${code}`);
+  await bp.waitForFunction(() => window.__kart);
+  await bp.fill('#name', 'Beto');
+  await bp.click('#join button');
+  await bp.waitForSelector('#lobby:not([hidden])');
+  await until(a.page, () => document.querySelectorAll('#players li').length === 2);
+  assert.equal(await bp.isVisible('#go'), false, 'só quem criou começa');
+  await shot(a.page, 'sala');
+  await a.page.click('#go');
+  for (const p of [a.page, bp]) { await until(p, () => !window.__kart.demo); await autopilot(p); }
+  // Compara onde cada um se vê com onde o outro o vê.
+  const gaps = [];
+  for (let n = 0; n < 20; n++) {
+    await a.page.waitForTimeout(2000);
+    if (n === 8) await Promise.all([shot(a.page, 'online-ana'), shot(bp, 'online-beto')]);
+    const pos = (p) => p.evaluate(() => window.__kart.race.world.karts.map((k) => ({ name: k.name, prog: k.prog })));
+    const [x, y] = await Promise.all([pos(a.page), pos(bp)]);
+    const at = (l, n) => l.find((k) => k.name === n).prog;
+    gaps.push(Math.abs(at(x, 'Beto') - at(y, 'Beto')), Math.abs(at(x, 'Ana') - at(y, 'Ana')));
+  }
+  gaps.sort((p, q) => p - q);
+  for (const p of [a.page, bp]) await until(p, () => window.__kart.race.world.ended && !document.getElementById('results').hidden, null, 260000);
+  const [ra, rb] = [await table(a.page), await table(bp)];
+  await shot(a.page, 'online-resultado');
+  assert.equal((await a.page.evaluate(() => window.__kart.race.world.karts.filter((k) => k.finish === null).length)), 0, 'todos chegam');
+  assert.deepEqual(ra, rb, 'os dois veem a mesma classificação');
+  assert.ok(names(ra).some((r) => r.includes('Ana')) && names(ra).some((r) => r.includes('Beto')));
+  // Segunda corrida na mesma sala; um sai no meio e o computador assume.
+  await a.page.click('#again');
+  await a.page.click('#go');
+  await until(bp, () => window.__kart.race.world.t < 0 && !window.__kart.demo);
+  await until(a.page, () => window.__kart.race.world.t > 60);
+  const before = await a.page.evaluate(() => window.__kart.race.world.karts.find((k) => k.name === 'Beto').prog);
+  await ctx.close();
+  await until(a.page, (b) => window.__kart.race.world.karts.find((k) => k.name.startsWith('Beto')).prog > b + 1500, before, 20000);
+  assert.deepEqual([...a.errors, ...errors], []);
+  await a.page.close();
+  say(`ok online: mesma classificação nos dois; diferença de posição mediana ${gaps[gaps.length >> 1].toFixed(0)} un, maior ${gaps.at(-1).toFixed(0)} un`);
+  say(ra.join(' | '));
+}
+
+/** Mensagens ruins não derrubam o servidor; servidor dormindo avisa e tenta de novo. */
+async function server(browser) {
+  const bad = new WebSocket('ws://localhost:8787');
+  await new Promise((r) => { bad.onopen = r; });
+  for (const m of ['{', 'null', '[]', '7', '{"t":"join"}', '{"t":"join","v":1,"code":{"a":1}}', '{"t":"start","level":"x"}', new Uint8Array(3), new Uint8Array(18).fill(255)]) bad.send(m);
+  for (let i = 0; i < 500; i++) bad.send('{"t":"create","v":1}');
+  bad.send('x'.repeat(5000));
+  await new Promise((r) => { bad.onclose = r; });
+  const ctx = await browser.newContext(), page = await ctx.newPage();
+  // A primeira tentativa falha, como com o servidor dormindo.
+  await page.addInitScript(() => {
+    const W = window.WebSocket; let n = 0;
+    window.WebSocket = class extends W { constructor(u) { super(n++ ? u : 'ws://localhost:1'); } };
+  });
+  await page.goto(URL_SITE);
+  await page.click('#create');
+  await until(page, () => document.getElementById('status').textContent.includes('acordando'));
+  await page.waitForSelector('#lobby:not([hidden])', { timeout: 15000 });
+  await page.click('#leave');
+  await page.fill('#code', 'zzzz'); await page.click('#join button');
+  await until(page, () => document.getElementById('status').textContent.includes('Não existe sala'));
+  await ctx.close();
+  say('ok servidor: resiste a mensagens ruins; aviso de servidor dormindo; código inexistente');
+}
+
+const stop = await serve();
+const browser = await launch();
+try {
+  const jobs = { controls, solo, online, server };
+  // Sem argumento, joga tudo ao mesmo tempo; com argumentos, só os roteiros pedidos.
+  const names = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(jobs);
+  const done = await Promise.allSettled(names.map((n) => jobs[n](browser)));
+  for (const d of done) if (d.status === 'rejected') { console.error(d.reason); process.exitCode = 1; }
+} finally {
+  await browser.close();
+  stop();
+}

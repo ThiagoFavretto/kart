@@ -1,0 +1,304 @@
+import * as C from './constants.ts';
+import type { Item } from './items.ts';
+import { type Projection, type Track, VERGE, wrapAngle } from './track.ts';
+
+export interface Input {
+  /** -1 a 1; positivo = esquerda. */
+  steer: number;
+  gas: boolean;
+  brake: boolean;
+  drift: boolean;
+  item: boolean;
+  back: boolean;
+}
+export const idleInput = (): Input => ({ steer: 0, gas: false, brake: false, drift: false, item: false, back: false });
+
+export interface Slot { item: Item; n: number; roll: number }
+
+/** human: dirigido aqui; remote: posição vem da rede; bot: dirigido pelo computador. */
+export type Control = 'human' | 'remote' | 'bot';
+
+export interface Kart {
+  id: number;
+  name: string;
+  driver: number;
+  control: Control;
+  assist: boolean;
+  input: Input;
+  x: number; y: number; z: number; vy: number;
+  /** Para onde o kart aponta e para onde ele anda. */
+  yaw: number; dir: number;
+  speed: number;
+  grounded: boolean;
+  track: Projection;
+  /** Distância total percorrida na corrida; negativa antes da largada. */
+  prog: number;
+  drift: number; charge: number; driftHeld: boolean; driftWanted: boolean;
+  boost: number; boostPower: number; boostAccel: number;
+  trick: boolean; launched: boolean;
+  draft: number;
+  offroad: boolean;
+  coins: number;
+  slots: (Slot | null)[];
+  held: Item | null; itemHeld: boolean; uses: number;
+  stop: number; safe: number; star: number; rocket: number; shrink: number; gold: number; stall: number; respawn: number;
+  gasSince: number | null;
+  place: number;
+  finish: number | null;
+  skill: number;
+  lane: number; itemWait: number; stuck: number;
+}
+
+export type Emit = (type: EventType, kart: Kart, value?: number) => void;
+export type EventType =
+  | 'hop' | 'drift' | 'charge' | 'boost' | 'trick' | 'pad' | 'land' | 'bump' | 'fall' | 'respawn' | 'stall'
+  | 'hit' | 'block' | 'coin' | 'box' | 'use' | 'throw' | 'explode' | 'lap' | 'finish' | 'draft' | 'go';
+
+export const statsOf = (k: Kart) => C.DRIVERS[k.driver]!.stats;
+export const turboStage = (k: Kart): 0 | 1 | 2 | 3 => {
+  const lv = statsOf(k).turbo;
+  if (k.charge >= C.turboThreshold(lv, 3) && !k.assist) return 3;
+  return k.charge >= C.turboThreshold(lv, 2) ? 2 : k.charge >= C.turboThreshold(lv, 1) ? 1 : 0;
+};
+export const isInvincible = (k: Kart) => k.star > 0 || k.rocket > 0 || k.safe > 0 || k.respawn > 0;
+
+export function createKart(id: number, name: string, driver: number, control: Control, track: Track): Kart {
+  // Grade de duas colunas atrás da linha.
+  const back = 90 + id * 42;
+  const d = id % 2 ? -55 : 55;
+  const p = track.place(-back, d);
+  return {
+    id, name, driver, control, assist: false, input: idleInput(),
+    x: p.x, y: p.y, z: p.z, vy: 0, yaw: p.heading, dir: p.heading, speed: 0, grounded: true,
+    track: { i: p.i, s: track.wrap(-back), d, y: p.y, w: 300, fall: false }, prog: -back,
+    drift: 0, charge: 0, driftHeld: false, driftWanted: false, boost: 0, boostPower: 1, boostAccel: 0, trick: false, launched: false,
+    draft: 0, offroad: false, coins: 0, slots: [null, null], held: null, itemHeld: false, uses: 0,
+    stop: 0, safe: 0, star: 0, rocket: 0, shrink: 0, gold: 0, stall: 0, respawn: 0, gasSince: null,
+    place: id + 1, finish: null, skill: 1, lane: 0, itemWait: 0, stuck: 0,
+  };
+}
+
+export function giveBoost(k: Kart, frames: number, power: number, accel: number): void {
+  if (power >= k.boostPower || k.boost <= 0) { k.boostPower = power; k.boostAccel = accel; }
+  k.boost = Math.max(k.boost, frames);
+}
+
+export function hitKart(k: Kart, kind: C.HitKind): void {
+  const [stop, safe] = C.HIT[kind];
+  k.stop = stop;
+  k.safe = stop + safe;
+  k.coins = Math.max(0, k.coins - C.COINS_LOST);
+  k.drift = k.charge = k.boost = k.gold = 0;
+  k.held = null;
+  if (kind === 'storm') { k.shrink = C.SHRINK_FRAMES; k.slots = [null, null]; }
+}
+
+/** Contadores que valem também para karts remotos. */
+export function tickTimers(k: Kart): void {
+  for (const t of ['stop', 'safe', 'star', 'rocket', 'shrink', 'gold', 'stall', 'boost'] as const) if (k[t] > 0) k[t]--;
+  if (k.respawn > 0) k.respawn--;
+  for (const s of k.slots) if (s && s.roll > 0) s.roll--;
+}
+
+/** Um passo de 1/60 s da direção. `t` é o quadro da corrida; negativo na contagem. */
+export function driveKart(k: Kart, track: Track, t: number, emit: Emit): void {
+  const st = statsOf(k), inp = k.input;
+  const pressed = inp.drift && !k.driftHeld;
+  k.driftHeld = inp.drift;
+
+  if (t < 0) { startRev(k, t); return; }
+  if (t === 0) launch(k, emit);
+  if (k.respawn > 0) { k.speed = 0; return; }
+
+  const max = C.topSpeed(st.speed, k.coins) * k.skill;
+  if (k.stop > 0) {
+    k.speed *= 0.93;
+    k.driftWanted = false;
+  } else if (k.rocket > 0) {
+    k.speed += (C.ROCKET_SPEED - k.speed) * 0.1;
+  } else {
+    steer(k, st, pressed, emit);
+    throttle(k, st, max, t);
+  }
+
+  // Aderência: a direção do movimento persegue a do kart.
+  const grip = k.drift ? C.GRIP_DRIFT : C.GRIP_ROAD;
+  if (k.grounded) k.dir = wrapAngle(k.dir + wrapAngle(k.yaw - k.dir) * (1 - grip));
+  move(k, track, emit);
+  collectPads(k, track, emit);
+}
+
+function startRev(k: Kart, t: number): void {
+  if (!k.input.gas) k.gasSince = null;
+  else k.gasSince ??= t;
+}
+
+function launch(k: Kart, emit: Emit): void {
+  const since = k.gasSince;
+  if (since === null) return;
+  if (since < C.START_EARLY) { k.stall = C.STALL_FRAMES; emit('stall', k); return; }
+  if (since > C.START_LATE) return;
+  const q = (since - C.START_EARLY) / (C.START_LATE - C.START_EARLY);
+  giveBoost(k, Math.round(C.START_BEST + (C.START_WORST - C.START_BEST) * q), C.START_POWER, 0.1);
+  emit('boost', k, 2);
+}
+
+function steer(k: Kart, st: C.Stats, pressed: boolean, emit: Emit): void {
+  const inp = k.input;
+  const ratio = k.speed / C.topSpeed(st.speed, 0);
+  if (pressed) {
+    if (k.grounded) {
+      k.vy = C.HOP;
+      k.grounded = false;
+      k.driftWanted = true;
+      emit('hop', k);
+    } else if (k.launched && !k.trick) {
+      k.trick = true;
+      emit('trick', k);
+    }
+  }
+  if (!inp.drift) k.driftWanted = false;
+
+  if (!k.drift && k.driftWanted && k.grounded && ratio > C.DRIFT_START && Math.abs(inp.steer) > 0.2) {
+    k.drift = Math.sign(inp.steer);
+    k.charge = 0;
+    k.driftWanted = false;
+    emit('drift', k);
+  }
+  if (k.drift && (!inp.drift || ratio < C.DRIFT_KEEP || (k.offroad && k.boost <= 0))) {
+    const stage = inp.drift ? 0 : turboStage(k);
+    if (stage) {
+      giveBoost(k, C.turboFrames(st.turbo, stage), C.turboPower(st.turbo), C.turboAccel(st.turbo));
+      emit('boost', k, stage);
+    }
+    k.drift = k.charge = 0;
+  }
+
+  if (k.drift) {
+    const inward = inp.steer * k.drift;
+    // Neutro 0,7; fechado 1,2; aberto 0,2 da taxa de derrapagem: decisão nossa.
+    k.yaw = wrapAngle(k.yaw + k.drift * C.driftRate(st.handling) * (0.7 + 0.5 * inward));
+    const before = turboStage(k);
+    k.charge += inward >= C.CHARGE_STICK ? C.CHARGE_FAST : C.CHARGE_SLOW;
+    const after = turboStage(k);
+    if (after > before) emit('charge', k, after);
+  } else {
+    const bite = Math.min(1, Math.abs(k.speed) / 2.5) * (k.grounded ? 1 : 0.5) * Math.sign(k.speed || 1);
+    k.yaw = wrapAngle(k.yaw + inp.steer * C.steerRate(st.handling) * bite * 1.25);
+  }
+}
+
+function throttle(k: Kart, st: C.Stats, max: number, t: number): void {
+  const inp = k.input;
+  if (k.stall > 0) { k.speed *= 0.9; return; }
+  let limit = max;
+  if (k.star > 0) limit *= C.STAR_POWER;
+  else if (k.offroad && k.boost <= 0) limit *= C.OFFROAD;
+  if (k.shrink > 0) limit *= 0.75;
+  // Curva fechada sem derrapar custa velocidade: decisão nossa.
+  if (!k.drift && k.grounded) limit *= 1 - 0.06 * Math.abs(inp.steer);
+
+  if (k.boost > 0) {
+    const target = limit * k.boostPower;
+    if (k.speed < target) { k.speed += (target - k.speed) * k.boostAccel; return; }
+  }
+  if (inp.brake && !inp.gas) {
+    k.speed = k.speed > 0 ? Math.max(0, k.speed - 0.16) : Math.max(-2.5, k.speed - 0.04);
+  } else if (inp.brake) {
+    k.speed = Math.max(max * 0.45, k.speed - 0.12);
+  } else if (inp.gas && t >= 0) {
+    if (k.speed > limit) k.speed += (limit - k.speed) * 0.05;
+    else k.speed = Math.min(limit, k.speed + Math.max(0.004, Math.min(C.accelLimit(st.accel), (limit * 1.05 - k.speed) * C.accelRate(st.accel) * 1.6)));
+  } else {
+    k.speed += -k.speed * 0.02;
+  }
+}
+
+function move(k: Kart, track: Track, emit: Emit): void {
+  k.x += Math.sin(k.dir) * k.speed;
+  k.z += Math.cos(k.dir) * k.speed;
+  const before = k.track.s;
+  const wasUp = track.rampHeight(before, k.track.d);
+  track.project(k.x, k.z, k.track.i, k.track);
+  k.prog += track.delta(before, k.track.s);
+
+  const half = k.track.w / 2;
+  const edge = half + (k.track.fall ? 0 : VERGE);
+  const over = Math.abs(k.track.d) - edge;
+  if (over > 0 && !k.track.fall) wall(k, track, over, emit);
+
+  const ramp = track.rampHeight(k.track.s, k.track.d);
+  let floor = k.track.y + ramp;
+  const gone = k.track.fall && over > 10;
+  if (gone) floor = -Infinity;
+  if (k.grounded) {
+    if (gone) { k.grounded = false; k.vy = 0; }
+    else if (wasUp > 15 && ramp === 0 && k.speed > 3) {
+      k.grounded = false;
+      k.launched = true;
+      k.trick = false;
+      k.vy = C.RAMP_JUMP;
+    } else k.y = floor;
+  }
+  if (!k.grounded) {
+    k.vy -= C.GRAVITY;
+    k.y += k.vy;
+    if (k.y <= floor && k.vy <= 0) {
+      k.y = floor;
+      k.grounded = true;
+      if (k.launched) {
+        emit('land', k);
+        if (k.trick) {
+          const lv = statsOf(k).turbo;
+          giveBoost(k, C.jumpFrames(lv), C.jumpPower(lv), C.jumpAccel(lv));
+          emit('boost', k, 1);
+        }
+      }
+      k.launched = k.trick = false;
+      k.vy = 0;
+    }
+  }
+  k.offroad = k.grounded && Math.abs(k.track.d) > half && k.star <= 0 && k.rocket <= 0;
+  if (k.y < k.track.y - 160) { emit('fall', k); rescue(k, track); }
+}
+
+/** Recoloca no meio da pista, parado por um instante. */
+export function rescue(k: Kart, track: Track): void {
+  // Antes do trecho sem proteção, para não cair de novo.
+  let i = k.track.i, steps = 0;
+  while (track.at(i).fall && steps < 80) { i--; steps++; }
+  const s = track.wrap(i * track.step);
+  k.prog += track.delta(k.track.s, s);
+  const p = track.place(s, 0);
+  Object.assign(k, { x: p.x, z: p.z, y: p.y + 60, vy: 0, yaw: p.heading, dir: p.heading, speed: 0, grounded: false, launched: false });
+  Object.assign(k, { drift: 0, charge: 0, boost: 0, respawn: 50, stuck: 0, coins: Math.max(0, k.coins - C.COINS_LOST) });
+  k.track.i = p.i;
+  track.project(k.x, k.z, p.i, k.track);
+}
+
+function wall(k: Kart, track: Track, over: number, emit: Emit): void {
+  const p = track.at(k.track.i);
+  const side = Math.sign(k.track.d);
+  k.x -= p.tz * side * over;
+  k.z += p.tx * side * over;
+  track.project(k.x, k.z, k.track.i, k.track);
+  const into = Math.sin(wrapAngle(k.dir - p.heading)) * side;
+  if (into <= 0) return;
+  if (into * Math.abs(k.speed) > 1.5) emit('bump', k);
+  // Desliza ao longo do muro, perdendo velocidade conforme o ângulo.
+  const forward = Math.cos(k.dir - p.heading) >= 0 ? p.heading : p.heading + Math.PI;
+  k.speed *= 1 - 0.5 * into;
+  k.dir = wrapAngle(forward - side * 0.08 * (forward === p.heading ? 1 : -1));
+  k.yaw = wrapAngle(k.yaw + wrapAngle(k.dir - k.yaw) * 0.25);
+  k.drift = k.charge = 0;
+}
+
+function collectPads(k: Kart, track: Track, emit: Emit): void {
+  if (!k.grounded || k.stop > 0) return;
+  for (const p of track.pads) {
+    const a = track.delta(p.s, k.track.s);
+    if (a < 0 || a > p.len || Math.abs(k.track.d - p.d) > p.w / 2) continue;
+    if (k.boost < C.PAD_BOOST.frames - 15) emit('pad', k);
+    giveBoost(k, C.PAD_BOOST.frames, C.PAD_BOOST.power, C.PAD_BOOST.accel);
+  }
+}

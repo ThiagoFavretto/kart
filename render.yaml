@@ -1,0 +1,14 @@
+# Servidor de salas. Campos: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: kart-salas
+    runtime: node
+    plan: free
+    region: virginia
+    buildCommand: npm ci --omit=dev
+    startCommand: node server/index.ts
+    healthCheckPath: /
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_VERSION
+        value: "22"

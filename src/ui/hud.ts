@@ -1,0 +1,119 @@
+import { DRIVERS, FPS, LAPS, STAR_POWER } from '../sim/constants.ts';
+import { ITEMS } from '../sim/items.ts';
+import type { Kart } from '../sim/kart.ts';
+import { lapOf, type World } from '../sim/world.ts';
+import { ICONS } from './icons.ts';
+
+export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+export const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
+export const clock = (frames: number) => {
+  const s = frames / FPS;
+  return `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, '0')}`;
+};
+
+/** Painel da corrida. Só toca na página quando um valor muda. */
+export class Hud {
+  private last = new Map<string, string>();
+  private bigTimer = 0;
+  private noteTimer = 0;
+  private path: [number, number][] = [];
+  private frame = 0;
+
+  load(world: World): void {
+    this.last.clear();
+    $('big').textContent = $('note').textContent = '';
+    const xs = world.track.samples.map((s) => s.x), zs = world.track.samples.map((s) => s.z);
+    const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+    const k = 312 / Math.max(x1 - x0, z1 - z0);
+    this.at = (x, z) => [180 + (x - (x0 + x1) / 2) * k, 180 + (z - (z0 + z1) / 2) * k];
+    this.path = world.track.samples.map((s) => this.at(s.x, s.z));
+  }
+  private at: (x: number, z: number) => [number, number] = () => [0, 0];
+
+  private set(key: string, value: string, run: (v: string) => void): void {
+    if (this.last.get(key) === value) return;
+    this.last.set(key, value);
+    run(value);
+  }
+
+  big(text: string, frames = 60): void {
+    const el = $('big');
+    el.textContent = text;
+    el.classList.remove('show');
+    void el.offsetWidth;
+    el.classList.add('show');
+    this.bigTimer = frames;
+  }
+  note(text: string, frames = 90): void { $('note').textContent = text; this.noteTimer = frames; }
+
+  update(world: World, me: Kart): void {
+    this.frame++;
+    if (this.bigTimer > 0 && --this.bigTimer === 0) $('big').textContent = '';
+    if (this.noteTimer > 0 && --this.noteTimer === 0) $('note').textContent = '';
+    this.set('place', String(me.place), (v) => {
+      $('place').firstElementChild!.textContent = v;
+      $('place').lastElementChild!.textContent = 'º';
+      $('place').classList.remove('up');
+      void $('place').offsetWidth;
+      $('place').classList.add('up');
+    });
+    this.set('lap', `Volta ${lapOf(me, world.track)}/${LAPS}`, (v) => { $('lap').textContent = v; });
+    this.set('coins', String(me.coins), (v) => { $('coins').textContent = v; });
+    me.slots.forEach((s, i) => {
+      const rolling = s && s.roll > 0;
+      const item = s ? (rolling ? ITEMS[Math.floor(this.frame / 5 + i * 3) % ITEMS.length]! : s.item) : null;
+      this.set(`slot${i}`, item ? `${item}${rolling ? '' : `!${s!.n}`}` : '', () => {
+        const el = $('slots').children[i]!;
+        // Conteúdo fixo do próprio jogo, sem texto de jogadores.
+        el.innerHTML = item ? ICONS[item] + (!rolling && s!.n > 1 ? `<em>${s!.n}</em>` : '') : '';
+        el.classList.toggle('ready', !!item && !rolling);
+      });
+    });
+    this.set('speed', me.boost > 0 || me.rocket > 0 || (me.star > 0 && STAR_POWER > 1) ? '1' : '0', (v) => { $('speed').style.opacity = v; });
+    if (this.frame % 6 === 0) this.order(world, me);
+    if (this.frame % 2 === 0) this.map(world, me);
+  }
+
+  private order(world: World, me: Kart): void {
+    const list = [...world.karts].sort((a, b) => a.place - b.place);
+    this.set('order', list.map((k) => k.id).join(), () => {
+      $('order').replaceChildren(...list.map((k) => {
+        const li = document.createElement('li'), b = document.createElement('b');
+        b.textContent = String(k.place);
+        li.append(b, dot(k.driver), k.name);
+        li.classList.toggle('me', k === me);
+        return li;
+      }));
+    });
+  }
+
+  private map(world: World, me: Kart): void {
+    const c = $<HTMLCanvasElement>('map').getContext('2d')!;
+    c.clearRect(0, 0, 360, 360);
+    c.lineJoin = 'round';
+    for (const [w, s] of [[22, 'rgba(20,35,63,.65)'], [13, '#fff']] as const) {
+      c.lineWidth = w; c.strokeStyle = s;
+      c.beginPath();
+      for (const p of this.path) c.lineTo(...p);
+      c.closePath();
+      c.stroke();
+    }
+    const spot = (x: number, z: number, r: number, color: string, line: string) => {
+      c.beginPath(); c.arc(...this.at(x, z), r, 0, 7); c.fillStyle = color; c.fill(); c.lineWidth = 3; c.strokeStyle = line; c.stroke();
+    };
+    const s = world.track.at(0);
+    c.fillStyle = '#ff7a1a';
+    const [fx, fy] = this.at(s.x, s.z);
+    c.fillRect(fx - 3, fy - 10, 6, 20);
+    for (const e of world.things) if (e.kind === 'wasp') spot(e.x, e.z, 8, '#ffd60a', '#14233f');
+    for (const k of world.karts) if (k !== me) spot(k.x, k.z, 8, hex(DRIVERS[k.driver]!.color), '#14233f');
+    spot(me.x, me.z, 12, hex(DRIVERS[me.driver]!.color), '#ff7a1a');
+  }
+}
+
+export function dot(driver: number): HTMLElement {
+  const d = document.createElement('span');
+  d.className = 'dot';
+  d.style.background = hex(DRIVERS[driver]!.color);
+  return d;
+}

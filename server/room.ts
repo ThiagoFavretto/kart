@@ -1,0 +1,106 @@
+import { DRIVERS, MAX_KARTS } from '../src/sim/constants.ts';
+import type { EventType, Kart } from '../src/sim/kart.ts';
+import { SUNFLOWER, Track } from '../src/sim/track.ts';
+import { World } from '../src/sim/world.ts';
+import { encodeSnapshot, type KartState, type RaceEntry, type ServerMessage, SNAPSHOT_EVERY } from '../src/net/protocol.ts';
+
+export interface Player {
+  id: number; name: string; driver: number;
+  send(msg: ServerMessage): void;
+  sendBinary(data: ArrayBuffer): void;
+}
+interface Seat { player: Player; kart: Kart; itemQueue: boolean[] }
+
+const SHARED: ReadonlySet<EventType> = new Set(['hit', 'block', 'coin', 'box', 'use', 'throw', 'explode', 'finish', 'boost', 'trick', 'fall']);
+const track = new Track(SUNFLOWER);
+/** Maior salto aceito entre dois estados; cobre a volta à pista depois de cair. */
+const MAX_JUMP = 1500;
+
+export class Room {
+  readonly code: string;
+  players: Player[] = [];
+  world: World | null = null;
+  private seats: Seat[] = [];
+
+  constructor(code: string) { this.code = code; }
+
+  get racing(): boolean { return this.world !== null; }
+
+  join(p: Player): 'full' | 'racing' | null {
+    if (this.racing) return 'racing';
+    if (this.players.length >= MAX_KARTS) return 'full';
+    this.players.push(p);
+    this.lobby();
+    return null;
+  }
+
+  leave(p: Player): void {
+    this.players = this.players.filter((o) => o !== p);
+    const seat = this.seats.find((s) => s.player === p);
+    if (seat) {
+      // O computador assume o kart.
+      seat.kart.control = 'bot';
+      seat.kart.skill = 0.97;
+      seat.kart.dir = seat.kart.yaw;
+      this.seats = this.seats.filter((s) => s !== seat);
+    }
+    if (this.seats.length === 0) this.world = null;
+    this.lobby();
+  }
+
+  lobby(): void {
+    const players = this.players.map((p, i) => ({ id: p.id, name: p.name, driver: p.driver, host: i === 0 }));
+    for (const p of this.players) p.send({ t: 'lobby', code: this.code, you: p.id, players, racing: this.racing });
+  }
+
+  start(by: Player, level: number, seed: number): void {
+    if (this.racing || this.players[0] !== by) return;
+    const humans: RaceEntry[] = this.players.map((p) => ({ name: p.name, driver: p.driver, player: p.id }));
+    const bots: RaceEntry[] = Array.from({ length: MAX_KARTS - humans.length }, (_, i) => {
+      const driver = (i + seed) % DRIVERS.length;
+      return { name: DRIVERS[driver]!.name, driver, player: null };
+    });
+    // Computador larga na frente, como em uma primeira corrida.
+    const entries = [...bots, ...humans];
+    this.world = new World(track, entries.map((e) => ({ name: e.name, driver: e.driver, control: e.player === null ? 'bot' : 'remote' })), seed, { level });
+    this.seats = this.players.map((player, i) => ({ player, kart: this.world!.karts[bots.length + i]!, itemQueue: [] }));
+    for (const s of this.seats) s.player.send({ t: 'start', entries, you: s.kart.id, seed });
+  }
+
+  state(p: Player, s: KartState): void {
+    const seat = this.seats.find((o) => o.player === p);
+    const w = this.world;
+    if (!seat || !w || w.t < 0) return;
+    const k = seat.kart;
+    if (seat.itemQueue.length < 8) seat.itemQueue.push(s.item);
+    k.input.back = s.back;
+    if (Math.hypot(s.x - k.x, s.z - k.z) > MAX_JUMP) return;
+    const before = k.track.s;
+    Object.assign(k, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, dir: s.yaw, speed: s.speed, drift: s.drift });
+    k.charge = [0, 300, 600, 901][s.stage]!;
+    k.boost = s.boost ? Math.max(k.boost, 6) : 0;
+    k.respawn = s.respawn ? 6 : 0;
+    track.project(k.x, k.z, k.track.i, k.track, 30);
+    k.prog += track.delta(before, k.track.s);
+  }
+
+  step(): void {
+    const w = this.world;
+    if (!w) return;
+    for (const s of this.seats) if (s.itemQueue.length) s.kart.input.item = s.itemQueue.shift()!;
+    w.step();
+    const list = w.events.filter((e) => SHARED.has(e.type));
+    w.events = [];
+    if (list.length) for (const s of this.seats) s.player.send({ t: 'events', list });
+    if (w.t % SNAPSHOT_EVERY === 0 || w.ended) {
+      const data = encodeSnapshot(w);
+      for (const s of this.seats) s.player.sendBinary(data);
+    }
+    if (w.ended) {
+      for (const s of this.seats) s.player.send({ t: 'end' });
+      this.world = null;
+      this.seats = [];
+      this.lobby();
+    }
+  }
+}

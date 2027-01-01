@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kart</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/src/ui/style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="hud" hidden>
+  <div id="place"><b></b><span></span></div>
+  <div id="lap"></div>
+  <div id="coins"></div>
+  <div id="slots"><div class="slot"></div><div class="slot small"></div></div>
+  <canvas id="map" width="360" height="360"></canvas>
+  <ol id="order"></ol>
+  <div id="big" role="status"></div>
+  <div id="note" role="status"></div>
+  <div id="speed"></div>
+</div>
+
+<main id="menu" class="screen">
+  <section class="panel">
+    <h1>Kart</h1>
+    <label>Seu nome <input id="name" maxlength="14" autocomplete="off" spellcheck="false"></label>
+    <fieldset id="drivers"><legend>Piloto</legend></fieldset>
+    <div class="options">
+      <label><input type="checkbox" id="assist"> Direção assistida</label>
+      <label><input type="checkbox" id="autogas"> Acelerar sozinho</label>
+      <label>Adversários
+        <select id="level"><option value="0">Calmos</option><option value="1" selected>Rápidos</option><option value="2">Ferozes</option></select>
+      </label>
+    </div>
+    <button id="solo" class="main">Correr contra o computador</button>
+    <div class="online">
+      <button id="create">Criar sala online</button>
+      <form id="join"><input id="code" maxlength="4" placeholder="Código" aria-label="Código da sala" autocomplete="off" spellcheck="false"><button>Entrar</button></form>
+    </div>
+    <p id="status" role="status"></p>
+    <details><summary>Controles</summary>
+      <dl>
+        <dt>W ou ↑</dt><dd>acelerar. Segure quando aparecer o 2 para largar com impulso</dd>
+        <dt>A D ou ← →</dt><dd>virar</dd>
+        <dt>S ou ↓</dt><dd>frear e dar ré</dd>
+        <dt>Espaço</dt><dd>pular. Segure virando para derrapar e solte com faísca para ganhar impulso. Aperte no ar, depois da rampa, para a manobra</dd>
+        <dt>E</dt><dd>usar item. Segure para deixá-lo atrás como escudo</dd>
+        <dt>Q</dt><dd>olhar para trás e lançar para trás</dd>
+        <dt>Esc</dt><dd>pausa</dd>
+      </dl>
+      <p>Gamepad: A acelera, B freia, RB derrapa, LB usa item, X olha para trás.</p>
+    </details>
+  </section>
+</main>
+
+<div id="lobby" class="screen" hidden>
+  <section class="panel">
+    <h2>Sala <span id="room"></span></h2>
+    <button id="copy">Copiar link de convite</button>
+    <ul id="players"></ul>
+    <p id="wait" role="status"></p>
+    <button id="go" class="main">Começar corrida</button>
+    <button id="leave">Sair da sala</button>
+  </section>
+</div>
+
+<div id="pause" class="screen" hidden>
+  <section class="panel">
+    <h2>Pausa</h2>
+    <button id="resume" class="main">Continuar</button>
+    <button id="restart">Recomeçar</button>
+    <button id="quit">Voltar ao menu</button>
+  </section>
+</div>
+
+<div id="results" class="screen side" hidden>
+  <section class="panel">
+    <h2>Classificação</h2>
+    <ol id="table"></ol>
+    <button id="again" class="main">Correr de novo</button>
+    <button id="home">Voltar ao menu</button>
+  </section>
+</div>
+
+<button id="mute" aria-pressed="false" title="Som">Som: ligado</button>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

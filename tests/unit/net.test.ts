@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import { cleanName, decodeSnapshot, decodeState, encodeSnapshot, encodeState, type ServerMessage } from '../../src/net/protocol.ts';
+import { SUNFLOWER, Track } from '../../src/sim/track.ts';
+import { World } from '../../src/sim/world.ts';
+import { type Player, Room } from '../../server/room.ts';
+
+const track = new Track(SUNFLOWER);
+function player(id: number) {
+  const inbox: ServerMessage[] = [], snaps: ArrayBuffer[] = [];
+  const p: Player = { id, name: `p${id}`, driver: 0, send: (m) => inbox.push(m), sendBinary: (b) => snaps.push(b) };
+  return { p, inbox, snaps };
+}
+
+it('estado geral vai e volta', () => {
+  const w = new World(track, Array.from({ length: 12 }, (_, i) => ({ name: '', driver: i % 6, control: 'bot' as const })), 3);
+  for (let i = 0; i < 2200; i++) w.step();
+  w.karts[4]!.slots = [{ item: 'turbo3', n: 2, roll: 0 }, { item: 'coin', n: 1, roll: 90 }];
+  w.boxes[3] = 10;
+  const s = decodeSnapshot(encodeSnapshot(w));
+  expect(s.t).toBe(w.t);
+  s.karts.forEach((q, i) => {
+    const k = w.karts[i]!;
+    expect(q.x).toBeCloseTo(k.x, 1);
+    expect(q.speed).toBeCloseTo(k.speed, 2);
+    expect([q.place, q.coins, q.held, q.finish]).toEqual([k.place, k.coins, k.held, k.finish]);
+  });
+  expect(s.karts[4]!.slots).toEqual(w.karts[4]!.slots);
+  expect(s.boxes).toEqual(w.boxes.map((b) => b <= 0));
+  expect(s.things.map((e) => e.kind)).toEqual(w.things.map((e) => e.kind));
+});
+
+describe('mensagens ruins', () => {
+  it('tamanho errado e números inválidos são recusados', () => {
+    expect(decodeState(new DataView(new ArrayBuffer(5)))).toBeNull();
+    const w = new World(track, [{ name: '', driver: 0, control: 'human' }]);
+    const b = encodeState(w.karts[0]!, false);
+    expect(decodeState(new DataView(b))).not.toBeNull();
+    new DataView(b).setFloat32(0, NaN);
+    expect(decodeState(new DataView(b))).toBeNull();
+  });
+  it('nomes são limpos e cortados', () => {
+    expect(cleanName('  Ana\u0000\u202e  ')).toBe('Ana');
+    expect(cleanName(12)).toBe('Piloto');
+    expect(cleanName('x'.repeat(50))).toHaveLength(14);
+  });
+});
+
+describe('sala', () => {
+  it('só quem criou começa; vagas ficam com o computador', () => {
+    const r = new Room('ABCD'), a = player(1), b = player(2);
+    r.join(a.p); r.join(b.p);
+    r.start(b.p, 1, 5);
+    expect(r.racing).toBe(false);
+    r.start(a.p, 1, 5);
+    expect(r.world!.karts).toHaveLength(12);
+    expect(r.world!.karts.filter((k) => k.control === 'remote')).toHaveLength(2);
+    expect(r.join(player(3).p)).toBe('racing');
+  });
+  it('cabem 12; o 13º é recusado', () => {
+    const r = new Room('ABCD');
+    for (let i = 1; i <= 12; i++) expect(r.join(player(i).p)).toBeNull();
+    expect(r.join(player(13).p)).toBe('full');
+  });
+  it('se quem criou sai, outro assume; kart fica com o computador e a corrida acaba', () => {
+    const r = new Room('ABCD'), a = player(1), b = player(2);
+    r.join(a.p); r.join(b.p); r.start(a.p, 1, 5);
+    r.leave(a.p);
+    const last = b.inbox.findLast((m) => m.t === 'lobby')!;
+    expect(last.t === 'lobby' && last.players).toMatchObject([{ id: 2, host: true }]);
+    expect(r.world!.karts.filter((k) => k.control === 'remote')).toHaveLength(1);
+    for (let i = 0; i < 60 * 240 && r.racing; i++) r.step();
+    expect(b.inbox.some((m) => m.t === 'end')).toBe(true);
+    expect(r.racing).toBe(false);
+  });
+  it('toque curto no item não se perde quando dois estados chegam juntos', () => {
+    const r = new Room('ABCD'), a = player(1);
+    r.join(a.p); r.start(a.p, 1, 5);
+    while (r.world!.t < 1) r.step();
+    const k = r.world!.karts.find((x) => x.control === 'remote')!;
+    k.slots[0] = { item: 'coin', n: 1, roll: 0 };
+    const s = (item: boolean) => r.state(a.p, decodeState(new DataView(encodeState(k, item)))!);
+    s(true); s(false);
+    r.step(); r.step();
+    expect(k.coins).toBe(2);
+  });
+  it('salto impossível é ignorado', () => {
+    const r = new Room('ABCD'), a = player(1);
+    r.join(a.p); r.start(a.p, 1, 5);
+    while (r.world!.t < 1) r.step();
+    const k = r.world!.karts.find((x) => x.control === 'remote')!, x = k.x;
+    r.state(a.p, { ...decodeState(new DataView(encodeState(k, false)))!, x: x + 9000 });
+    expect(k.x).toBe(x);
+  });
+});

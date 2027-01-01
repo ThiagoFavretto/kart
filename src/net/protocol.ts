@@ -1,0 +1,126 @@
+import { type Item, ITEMS } from '../sim/items.ts';
+import { type Kart, type Slot, turboStage } from '../sim/kart.ts';
+import { type ThingKind, THINGS, type GameEvent, type World } from '../sim/world.ts';
+import { wrapAngle } from '../sim/track.ts';
+
+/** Aumente ao mudar qualquer mensagem. */
+export const PROTOCOL = 1;
+export const SNAPSHOT_EVERY = 3;
+export const NAME_MAX = 14;
+
+export interface LobbyPlayer { id: number; name: string; driver: number; host: boolean }
+export interface RaceEntry { name: string; driver: number; player: number | null }
+
+export type ClientMessage =
+  | { t: 'create' | 'join'; v: number; code?: string; name: string; driver: number }
+  | { t: 'start'; level: number }
+  | { t: 'again' };
+export type ServerMessage =
+  | { t: 'lobby'; code: string; you: number; players: LobbyPlayer[]; racing: boolean }
+  | { t: 'start'; entries: RaceEntry[]; you: number; seed: number }
+  | { t: 'events'; list: GameEvent[] }
+  | { t: 'end' }
+  | { t: 'error'; code: 'version' | 'room' | 'full' | 'racing' | 'message' };
+
+export interface KartState {
+  x: number; y: number; z: number; yaw: number; speed: number;
+  drift: number; stage: number; boost: boolean; star: boolean; rocket: boolean; shrink: boolean; stop: boolean; item: boolean; back: boolean; respawn: boolean;
+}
+export interface SnapKart extends KartState { coins: number; slots: (Slot | null)[]; held: Item | null; place: number; uses: number; prog: number; finish: number | null }
+export interface SnapThing { id: number; kind: ThingKind; x: number; y: number; z: number; dir: number }
+export interface Snapshot { t: number; karts: SnapKart[]; things: SnapThing[]; boxes: boolean[]; coins: boolean[] }
+
+const STATE_BYTES = 18;
+const KART_BYTES = STATE_BYTES + 14;
+const THING_BYTES = 17;
+const angle = (a: number) => Math.round((wrapAngle(a) / Math.PI) * 32767);
+
+function writeState(v: DataView, o: number, k: Kart, item: boolean): void {
+  v.setFloat32(o, k.x); v.setFloat32(o + 4, k.z);
+  v.setInt16(o + 8, clamp16(k.y * 20));
+  v.setInt16(o + 10, angle(k.yaw));
+  v.setInt16(o + 12, clamp16(k.speed * 1000));
+  v.setUint8(o + 14, (k.drift + 1) | (turboStage(k) << 2));
+  v.setUint8(o + 15, bits(k.boost > 0, k.star > 0, k.rocket > 0, k.shrink > 0, k.stop > 0, item, k.input.back, k.respawn > 0));
+}
+function readState(v: DataView, o: number): KartState {
+  const d = v.getUint8(o + 14), f = v.getUint8(o + 15);
+  return {
+    x: v.getFloat32(o), z: v.getFloat32(o + 4), y: v.getInt16(o + 8) / 20, yaw: (v.getInt16(o + 10) / 32767) * Math.PI, speed: v.getInt16(o + 12) / 1000,
+    drift: (d & 3) - 1, stage: (d >> 2) & 3,
+    boost: !!(f & 1), star: !!(f & 2), rocket: !!(f & 4), shrink: !!(f & 8), stop: !!(f & 16), item: !!(f & 32), back: !!(f & 64), respawn: !!(f & 128),
+  };
+}
+
+export function encodeState(k: Kart, item: boolean): ArrayBuffer {
+  const b = new ArrayBuffer(STATE_BYTES);
+  writeState(new DataView(b), 0, k, item);
+  return b;
+}
+/** null quando a mensagem não é um estado válido. */
+export function decodeState(v: DataView): KartState | null {
+  if (v.byteLength !== STATE_BYTES) return null;
+  const s = readState(v, 0);
+  const ok = Number.isFinite(s.x) && Number.isFinite(s.z) && Math.abs(s.x) < 1e5 && Math.abs(s.z) < 1e5 && Math.abs(s.speed) < 20 && Math.abs(s.drift) <= 1;
+  return ok ? s : null;
+}
+
+export function encodeSnapshot(w: World): ArrayBuffer {
+  const nb = Math.ceil(w.boxes.length / 8), nc = Math.ceil(w.coins.length / 8);
+  const b = new ArrayBuffer(8 + w.karts.length * KART_BYTES + w.things.length * THING_BYTES + nb + nc);
+  const v = new DataView(b);
+  v.setInt32(0, w.t); v.setUint8(4, w.karts.length); v.setUint8(5, w.things.length); v.setUint8(6, w.boxes.length); v.setUint8(7, w.coins.length);
+  let o = 8;
+  for (const k of w.karts) {
+    writeState(v, o, k, k.input.item);
+    let p = o + STATE_BYTES - 2;
+    v.setUint8(p++, k.coins | (k.place << 4));
+    v.setUint8(p++, k.uses & 255);
+    for (const s of k.slots) { v.setUint8(p++, s ? ITEMS.indexOf(s.item) + 1 : 0); v.setUint8(p++, s ? s.n : 0); v.setUint8(p++, s ? s.roll : 0); }
+    v.setUint8(p++, k.held ? ITEMS.indexOf(k.held) + 1 : 0);
+    v.setFloat32(p, k.prog);
+    v.setInt16(p + 4, k.finish === null ? -1 : Math.min(32767, k.finish));
+    o += KART_BYTES;
+  }
+  for (const e of w.things) {
+    v.setUint16(o, e.id & 65535); v.setUint8(o + 2, THINGS.indexOf(e.kind));
+    v.setFloat32(o + 3, e.x); v.setFloat32(o + 7, e.z); v.setInt16(o + 11, clamp16(e.y * 20)); v.setInt16(o + 13, angle(e.dir));
+    o += THING_BYTES;
+  }
+  w.boxes.forEach((x, i) => { if (x <= 0) v.setUint8(o + (i >> 3), v.getUint8(o + (i >> 3)) | (1 << (i & 7))); });
+  o += nb;
+  w.coins.forEach((x, i) => { if (x <= 0) v.setUint8(o + (i >> 3), v.getUint8(o + (i >> 3)) | (1 << (i & 7))); });
+  return b;
+}
+
+export function decodeSnapshot(b: ArrayBuffer): Snapshot {
+  const v = new DataView(b);
+  const nk = v.getUint8(4), nt = v.getUint8(5), nb = v.getUint8(6), nc = v.getUint8(7);
+  const karts: SnapKart[] = [], things: SnapThing[] = [];
+  let o = 8;
+  for (let i = 0; i < nk; i++, o += KART_BYTES) {
+    let p = o + STATE_BYTES - 2;
+    const cp = v.getUint8(p++), uses = v.getUint8(p++);
+    const slots = [0, 1].map(() => {
+      const item = ITEMS[v.getUint8(p++) - 1], n = v.getUint8(p++), roll = v.getUint8(p++);
+      return item ? { item, n, roll } : null;
+    });
+    const held = ITEMS[v.getUint8(p++) - 1] ?? null;
+    const fin = v.getInt16(p + 4);
+    karts.push({ ...readState(v, o), coins: cp & 15, place: cp >> 4, uses, slots, held, prog: v.getFloat32(p), finish: fin < 0 ? null : fin });
+  }
+  for (let i = 0; i < nt; i++, o += THING_BYTES) {
+    things.push({ id: v.getUint16(o), kind: THINGS[v.getUint8(o + 2)]!, x: v.getFloat32(o + 3), z: v.getFloat32(o + 7), y: v.getInt16(o + 11) / 20, dir: (v.getInt16(o + 13) / 32767) * Math.PI });
+  }
+  const flags = (n: number) => {
+    const out = Array.from({ length: n }, (_, i) => !!(v.getUint8(o + (i >> 3)) & (1 << (i & 7))));
+    o += Math.ceil(n / 8);
+    return out;
+  };
+  return { t: v.getInt32(0), karts, things, boxes: flags(nb), coins: flags(nc) };
+}
+
+export const cleanName = (s: unknown) => (typeof s === 'string' ? s.replace(/\p{C}/gu, '').trim().slice(0, NAME_MAX) : '') || 'Piloto';
+
+const clamp16 = (n: number) => Math.max(-32768, Math.min(32767, Math.round(n)));
+const bits = (...f: boolean[]) => f.reduce((a, x, i) => a | (x ? 1 << i : 0), 0);

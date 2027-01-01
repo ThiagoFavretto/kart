@@ -1,0 +1,362 @@
+import * as C from './constants.ts';
+import { assistSteer, botSkill, driveBot } from './bot.ts';
+import { HOLDABLE, type Item, rollItem } from './items.ts';
+import {
+  type Control, createKart, driveKart, type Emit, type EventType, giveBoost, hitKart, isInvincible, type Kart, rescue, statsOf, tickTimers,
+} from './kart.ts';
+import { type Projection, type Track, VERGE, wrapAngle } from './track.ts';
+
+export const THINGS = ['oil', 'disc', 'hunter', 'bomb', 'wasp'] as const;
+export type ThingKind = (typeof THINGS)[number];
+export interface Thing {
+  id: number; kind: ThingKind; owner: number;
+  x: number; y: number; z: number; dir: number; speed: number;
+  track: Projection; age: number; bounces: number; target: number;
+}
+export interface GameEvent { type: EventType; kart: number; value: number; x: number; y: number; z: number; item?: Item; hit?: C.HitKind }
+export interface Entry { name: string; driver: number; control: Control }
+
+const THING_RADIUS = 30;
+const BLAST = 130;
+const WAVE = 220;
+
+export class World {
+  readonly track: Track;
+  readonly karts: Kart[];
+  /** Quadros até cada caixa e moeda voltar. */
+  readonly boxes: number[];
+  readonly coins: number[];
+  things: Thing[] = [];
+  events: GameEvent[] = [];
+  t = -C.COUNTDOWN;
+  ended = false;
+  readonly lapSeed: number;
+  /** Falso no navegador durante a corrida online: itens, golpes e moedas vêm do servidor. */
+  readonly authority: boolean;
+  private seed: number;
+  private nextThing = 1;
+  private rareLock = 20 * C.FPS;
+  private firstFinish: number | null = null;
+  private readonly hitInfo: { item?: Item; hit?: C.HitKind } = {};
+
+  constructor(track: Track, entries: Entry[], seed = 1, options: { authority?: boolean; level?: number } = {}) {
+    this.track = track;
+    this.seed = seed >>> 0 || 1;
+    this.lapSeed = seed % 3;
+    this.authority = options.authority ?? true;
+    this.karts = entries.map((e, i) => createKart(i, e.name, e.driver, e.control, track));
+    for (const k of this.karts) {
+      k.lane = this.random() * 2 - 1;
+      if (k.control === 'bot') k.skill = botSkill(k, options.level ?? 1);
+    }
+    this.boxes = track.boxes.map(() => 0);
+    this.coins = track.coins.map(() => 0);
+  }
+
+  /** mulberry32: mesmo resultado em qualquer máquina. */
+  random(): number {
+    this.seed = (this.seed + 0x6d2b79f5) >>> 0;
+    let r = this.seed;
+    r = Math.imul(r ^ (r >>> 15), r | 1);
+    r ^= r + Math.imul(r ^ (r >>> 7), r | 61);
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  }
+
+  emit: Emit = (type, k, value = 0) => {
+    this.events.push({ type, kart: k.id, value, x: k.x, y: k.y, z: k.z, ...this.hitInfo });
+    this.hitInfo.item = this.hitInfo.hit = undefined;
+  };
+
+  step(): void {
+    if (this.t === 0) this.events.push({ type: 'go', kart: -1, value: 0, x: 0, y: 0, z: 0 });
+    for (const k of this.karts) {
+      if (k.control === 'remote') { if (this.authority) { tickTimers(k); if (this.t >= 0) this.useItems(k); } continue; }
+      const auto = k.control === 'bot' || k.finish !== null || k.rocket > 0;
+      if (auto) driveBot(k, this);
+      else if (k.assist) assistSteer(k, this);
+      if (k.finish !== null && k.control === 'human') k.input.item = false;
+      if (k.rocket > 0) this.pilot(k);
+      driveKart(k, this.track, this.t, this.emit);
+      tickTimers(k);
+      if (this.t >= 0) { this.useItems(k); this.draft(k); }
+    }
+    if (this.t >= 0) {
+      this.collide();
+      if (this.authority) {
+        this.pickUp();
+        this.stepThings();
+        if (this.rareLock > 0) this.rareLock--;
+      }
+    }
+    if (this.authority) this.rank();
+    this.t++;
+  }
+
+  // Foguete: segue o centro da pista sem errar.
+  private pilot(k: Kart): void {
+    const p = this.track.place(k.track.s + 220, 0);
+    k.yaw = k.dir = wrapAngle(k.dir + wrapAngle(Math.atan2(p.x - k.x, p.z - k.z) - k.dir) * 0.2);
+    k.drift = 0;
+  }
+
+  private draft(k: Kart): void {
+    let behind = false;
+    if (k.speed > 5 && k.boost <= 0) {
+      for (const o of this.karts) {
+        if (o === k || o.speed < 4) continue;
+        const dx = o.x - k.x, dz = o.z - k.z;
+        const ahead = dx * Math.sin(k.dir) + dz * Math.cos(k.dir);
+        const side = Math.abs(dx * Math.cos(k.dir) - dz * Math.sin(k.dir));
+        if (ahead > C.DRAFT.near && ahead < C.DRAFT.far && side < C.DRAFT.width) { behind = true; break; }
+      }
+    }
+    k.draft = behind ? k.draft + 1 : Math.max(0, k.draft - 3);
+    if (k.draft < C.DRAFT.charge) return;
+    k.draft = 0;
+    giveBoost(k, C.DRAFT.frames, C.DRAFT.power, C.DRAFT.accel);
+    this.emit('draft', k);
+  }
+
+  private collide(): void {
+    const ks = this.karts, min = C.KART_RADIUS * 2;
+    for (let i = 0; i < ks.length; i++) for (let j = i + 1; j < ks.length; j++) {
+      const a = ks[i]!, b = ks[j]!;
+      if (!this.authority && a.control === 'remote' && b.control === 'remote') continue;
+      const dx = b.x - a.x, dz = b.z - a.z, q = dx * dx + dz * dz;
+      if (q >= min * min || q === 0 || Math.abs(a.y - b.y) > 30 || a.respawn > 0 || b.respawn > 0) continue;
+      const dist = Math.sqrt(q), nx = dx / dist, nz = dz / dist, push = min - dist;
+      const ma = mass(a), mb = mass(b), share = mb / (ma + mb);
+      if (a.control !== 'remote') { a.x -= nx * push * share; a.z -= nz * push * share; }
+      if (b.control !== 'remote') { b.x += nx * push * (1 - share); b.z += nz * push * (1 - share); }
+      if (push > 3) this.emit('bump', a);
+      if (!this.authority) continue;
+      if (a.star > 0 || a.rocket > 0) this.hit(b, a.star > 0 ? 'star' : 'rocket');
+      if (b.star > 0 || b.rocket > 0) this.hit(a, b.star > 0 ? 'star' : 'rocket');
+    }
+  }
+
+  private pickUp(): void {
+    const { track } = this;
+    for (let i = 0; i < this.boxes.length; i++) if (this.boxes[i]! > 0) this.boxes[i]!--;
+    for (let i = 0; i < this.coins.length; i++) if (this.coins[i]! > 0) this.coins[i]!--;
+    for (const k of this.karts) {
+      if (k.respawn > 0 || k.y > k.track.y + 60) continue;
+      for (let i = 0; i < track.boxes.length; i++) {
+        const b = track.boxes[i]!;
+        if (this.boxes[i]! > 0 || Math.abs(track.delta(b.s, k.track.s)) > 26 || Math.abs(b.d - k.track.d) > 34) continue;
+        this.boxes[i] = 60;
+        this.fill(k);
+        if (b.double) this.fill(k);
+        this.emit('box', k);
+      }
+      for (let i = 0; i < track.coins.length; i++) {
+        const c = track.coins[i]!;
+        if (this.coins[i]! > 0 || Math.abs(track.delta(c.s, k.track.s)) > 24 || Math.abs(c.d - k.track.d) > 28) continue;
+        this.coins[i] = 240;
+        k.coins = Math.min(C.MAX_COINS, k.coins + 1);
+        this.emit('coin', k);
+      }
+    }
+  }
+
+  private fill(k: Kart): void {
+    const free = k.slots.indexOf(null);
+    if (free < 0 || k.rocket > 0) return;
+    const lead = Math.max(...this.karts.filter((o) => o.finish === null).map((o) => o.prog), k.prog);
+    const item = rollItem(
+      { distance: lead - k.prog, idle: k.speed < 1, other: k.slots[1 - free]?.item ?? null, rareLocked: this.rareLock > 0 },
+      () => this.random(),
+    );
+    k.slots[free] = { item, n: item === 'turbo3' ? 3 : 1, roll: C.ROLL_FRAMES };
+  }
+
+  private useItems(k: Kart): void {
+    const down = k.input.item, pressed = down && !k.itemHeld;
+    k.itemHeld = down;
+    if (k.held && !down) { this.release(k); return; }
+    if (!pressed || k.stop > 0 || k.respawn > 0 || k.rocket > 0 || k.held) return;
+    if (k.gold > 0) { this.turbo(k, 'gold'); return; }
+    const slot = k.slots[0];
+    if (!slot || slot.roll > 0) return;
+    k.uses++;
+    const { item } = slot;
+    if (HOLDABLE.has(item)) { k.held = item; this.shift(k); return; }
+    if (item === 'turbo3' && slot.n > 1) slot.n--;
+    else this.shift(k);
+    if (item === 'gold') k.gold = C.GOLD_FRAMES;
+    this.apply(k, item);
+  }
+
+  private shift(k: Kart): void {
+    k.slots[0] = k.slots[1] ?? null;
+    k.slots[1] = null;
+  }
+
+  private turbo(k: Kart, item: Item): void {
+    giveBoost(k, C.ITEM_BOOST.frames, C.ITEM_BOOST.power, C.ITEM_BOOST.accel);
+    this.hitInfo.item = item;
+    this.emit('use', k);
+  }
+
+  private apply(k: Kart, item: Item): void {
+    switch (item) {
+      case 'turbo': case 'turbo3': case 'gold': this.turbo(k, item); return;
+      case 'coin': if (this.authority) k.coins = Math.min(C.MAX_COINS, k.coins + 2); break;
+      case 'star': k.star = C.STAR_FRAMES; break;
+      case 'rocket': k.rocket = C.ROCKET_FRAMES; k.drift = k.stop = 0; break;
+      case 'wave': if (this.authority) this.wave(k); break;
+      case 'storm': if (this.authority) this.storm(k); break;
+      case 'wasp': if (this.authority) { this.rareLock = 25 * C.FPS; this.spawn(k, 'wasp', false); } break;
+    }
+    this.hitInfo.item = item;
+    this.emit('use', k);
+  }
+
+  private release(k: Kart): void {
+    const item = k.held as ThingKind;
+    k.held = null;
+    if (k.stop > 0) return;
+    if (this.authority) this.spawn(k, item, k.input.back || item === 'oil');
+    this.hitInfo.item = item;
+    this.emit('throw', k);
+  }
+
+  private spawn(k: Kart, kind: ThingKind, back: boolean): void {
+    const dir = back ? k.yaw + Math.PI : k.yaw;
+    const reach = kind === 'bomb' && !back ? 260 : 48;
+    const x = k.x + Math.sin(dir) * reach, z = k.z + Math.cos(dir) * reach;
+    const track = this.track.project(x, z, k.track.i, { ...k.track }, 10);
+    const speed = kind === 'disc' ? 11.5 : kind === 'hunter' ? 11 : kind === 'wasp' ? 17 : 0;
+    const target = kind === 'hunter' && !back ? (this.karts.find((o) => o.place === k.place - 1)?.id ?? -1) : -1;
+    this.things.push({ id: this.nextThing++, kind, owner: k.id, x, y: track.y, z, dir, speed, track, age: 0, bounces: 0, target });
+    if (this.things.length > 60) this.things.shift();
+  }
+
+  /** Há algo perigoso chegando perto? */
+  threatened(k: Kart): boolean {
+    return this.things.some((e) => (e.kind === 'wasp' || e.target === k.id) && Math.hypot(e.x - k.x, e.z - k.z) < 300);
+  }
+
+  private wave(k: Kart): void {
+    this.things = this.things.filter((e) => Math.hypot(e.x - k.x, e.z - k.z) > WAVE);
+    for (const o of this.karts) if (o !== k && Math.hypot(o.x - k.x, o.z - k.z) < WAVE) this.hit(o, 'wave');
+  }
+
+  private storm(k: Kart): void {
+    this.rareLock = 30 * C.FPS;
+    for (const o of this.karts) if (o.place < k.place && o.finish === null) this.hit(o, 'storm');
+  }
+
+  hit(k: Kart, kind: C.HitKind): boolean {
+    if (isInvincible(k)) return false;
+    hitKart(k, kind);
+    this.hitInfo.hit = kind;
+    this.emit('hit', k);
+    return true;
+  }
+
+  private stepThings(): void {
+    const keep: Thing[] = [];
+    for (const e of this.things) if (this.stepThing(e)) keep.push(e);
+    this.things = keep;
+  }
+
+  private stepThing(e: Thing): boolean {
+    const { track } = this;
+    e.age++;
+    if (e.kind === 'wasp') return this.stepWasp(e);
+    if (e.speed > 0) {
+      if (e.target >= 0) this.home(e);
+      e.x += Math.sin(e.dir) * e.speed;
+      e.z += Math.cos(e.dir) * e.speed;
+      track.project(e.x, e.z, e.track.i, e.track);
+      const over = Math.abs(e.track.d) - e.track.w / 2 - (e.track.fall ? 0 : VERGE);
+      if (over > 0) {
+        if (e.track.fall || e.kind === 'hunter' || ++e.bounces > 5) return false;
+        const p = track.at(e.track.i);
+        e.dir = 2 * p.heading - e.dir;
+        e.x -= p.tz * Math.sign(e.track.d) * (over + 4);
+        e.z += p.tx * Math.sign(e.track.d) * (over + 4);
+      }
+      e.y = e.track.y;
+      if (e.age > 720) return false;
+    }
+    if (e.kind === 'bomb' && e.age > 150) { this.explode(e); return false; }
+
+    for (const k of this.karts) {
+      if (e.owner === k.id && e.age < 30) continue;
+      const dx = k.x - e.x, dz = k.z - e.z;
+      if (dx * dx + dz * dz > THING_RADIUS ** 2 || Math.abs(k.y - e.y) > 30 || k.respawn > 0) continue;
+      if (e.kind === 'bomb') { this.explode(e); return false; }
+      // Item segurado atrás bloqueia o que vem por trás (F6).
+      const fromBehind = -(Math.sin(k.yaw) * -dx + Math.cos(k.yaw) * -dz) > 0;
+      if (k.held && e.speed > 0 && fromBehind) { k.held = null; this.emit('block', k); return false; }
+      this.hit(k, e.kind === 'oil' ? 'oil' : 'disc');
+      return false;
+    }
+    // Discos destroem óleo e outros discos.
+    if (e.speed > 0) {
+      const other = this.things.find((o) => o !== e && o.age >= 0 && o.kind !== 'wasp' && Math.hypot(o.x - e.x, o.z - e.z) < 24);
+      if (other) { other.age = -Infinity; if (other.kind === 'bomb') this.explode(other); return false; }
+    }
+    return e.age > -Infinity;
+  }
+
+  private home(e: Thing): void {
+    const k = this.karts[e.target]!;
+    const close = Math.hypot(k.x - e.x, k.z - e.z) < 420;
+    const p = close ? k : this.track.place(e.track.s + 200, 0);
+    e.dir = wrapAngle(e.dir + Math.max(-0.07, Math.min(0.07, wrapAngle(Math.atan2(p.x - e.x, p.z - e.z) - e.dir))));
+  }
+
+  private stepWasp(e: Thing): boolean {
+    const lead = this.karts.find((k) => k.place === 1 + this.karts.filter((o) => o.finish !== null).length);
+    if (!lead || e.age > 1800) return false;
+    const gap = Math.hypot(lead.x - e.x, lead.z - e.z);
+    const p = gap < 500 ? lead : this.track.place(e.track.s + 260, 0);
+    e.dir = Math.atan2(p.x - e.x, p.z - e.z);
+    const speed = Math.min(e.speed, gap);
+    e.x += Math.sin(e.dir) * speed;
+    e.z += Math.cos(e.dir) * speed;
+    this.track.project(e.x, e.z, e.track.i, e.track);
+    e.y = e.track.y + Math.min(70, gap);
+    if (gap > 25) return true;
+    // Paira um instante sobre o líder: é a janela para usar a Onda.
+    e.bounces++;
+    if (e.bounces < 50) return true;
+    this.explode(e);
+    return false;
+  }
+
+  private explode(e: Thing): void {
+    this.events.push({ type: 'explode', kart: e.owner, value: 0, x: e.x, y: e.track.y, z: e.z });
+    for (const k of this.karts) if (Math.hypot(k.x - e.x, k.z - e.z) < BLAST) this.hit(k, 'blast');
+  }
+
+  private rank(): void {
+    const goal = C.LAPS * this.track.length;
+    for (const k of this.karts) {
+      if (k.finish === null && k.prog >= goal) {
+        k.finish = this.t;
+        this.firstFinish ??= this.t;
+        this.emit('finish', k);
+      }
+    }
+    const order = [...this.karts].sort((a, b) =>
+      (a.finish ?? Infinity) - (b.finish ?? Infinity) || b.prog - a.prog || a.id - b.id);
+    order.forEach((k, i) => { k.place = i + 1; });
+    const racing = this.karts.some((k) => k.finish === null);
+    const waited = this.firstFinish !== null && this.t - this.firstFinish > C.FINISH_WAIT;
+    if (!this.ended && (!racing || waited)) this.ended = true;
+  }
+
+  rescue(k: Kart): void { rescue(k, this.track); }
+}
+
+export const lapOf = (k: Kart, track: Track) => Math.max(1, Math.min(C.LAPS, Math.floor(k.prog / track.length) + 1));
+
+function mass(k: Kart): number {
+  const lv = statsOf(k).weight;
+  if (k.boost > 0) return C.massBoost(lv);
+  return C.massIdle(lv) + (C.massFull(lv) - C.massIdle(lv)) * Math.min(1, Math.abs(k.speed) / C.topSpeed(statsOf(k).speed, 0));
+}
