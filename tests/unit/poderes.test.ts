@@ -190,3 +190,24 @@ describe('carrossel (F40)', () => {
 it('cada linha da tabela até 3300 soma 200, sem contar o Fantasma (F3)', () => {
   for (const [, w] of ITEM_TABLE.slice(0, 4)) expect(w.reduce((a, b) => a + b, 0) - w[ITEMS.indexOf('ghost')]!).toBe(200);
 });
+
+describe('quem acertou e voo da bomba', () => {
+  it('o golpe traz o autor, para ele comemorar', () => {
+    const w = still(2);
+    shoot(w, 'disc', -300);
+    run(w, 60);
+    expect(types(w, 'hit').map((e) => [e.kart, e.value])).toEqual([[0, 1]]);
+  });
+  it('a bomba jogada para a frente só explode depois de tocar o chão', () => {
+    const w = still(2), k = w.karts[0]!;
+    give(w, 0, 'bomb');
+    const at = w.track.project(k.x + Math.sin(k.yaw) * 260, k.z + Math.cos(k.yaw) * 260, k.track.i, { ...k.track });
+    put(w, 1, at.s, at.d);
+    press(w, 0);
+    run(w, 20);
+    expect(types(w, 'explode')).toHaveLength(0);
+    run(w, 30);
+    expect(types(w, 'explode')).toHaveLength(1);
+    expect(types(w, 'hit').map((e) => e.kart)).toContain(1);
+  });
+});

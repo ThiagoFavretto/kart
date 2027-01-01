@@ -1,4 +1,5 @@
 import { caixa, cap, cil, corta, elips, esfera, espelha, type F, faixa, gira, infla, inter, mistura, type Modelo, peca, type Peca, plano, rugas, toro, tubo, une, type V } from '../sdf.ts';
+import { BRACO, LARGO } from '../../../src/render/art/medidas.ts';
 import { type Estilo, kart } from './karts.ts';
 
 /** Cabeças ficam em torno da origem, olhando para +z. Corpos usam as medidas do kart. */
@@ -26,18 +27,27 @@ function boca(base: F, y: number, larg: number, alt: number, z: number, lingua =
   return [faixa(0x6b1f2e, base, lua, { rug: 0.5, h: 0.008, erro: 0.0009 }, 0.003),
     faixa(lingua, base, (px, py, pz) => Math.max(lua(px, py, pz) + 0.008, (Math.hypot(px / (larg * 0.6), (py - y + alt) / (alt * 0.55)) - 1) * alt), { rug: 0.4, h: 0.008, erro: 0.0009 }, 0.0055)];
 }
-/** Tronco sentado, braços até o volante, mãos e pernas. */
-function corpo(o: { roupa: number; manga: number; luva: number; calca: number; sapato: number; largo?: number; gordo?: number; punho?: number }): Peca[] {
+interface Roupa { roupa: number; manga: number; luva: number; calca: number; sapato: number; largo?: number; gordo?: number }
+/** Corpo com enfeites e os dois pedaços do braço, que o jogo dobra: cada um nasce na origem e vai para +z. */
+const veste = (o: Roupa, corpoExtra: Peca[], maoExtra: Peca[] = []): Modelo => ({ corpo: [...corpo(o), ...corpoExtra], ...braco(o, maoExtra) });
+function braco(o: Roupa, extra: Peca[]): Modelo {
+  const s = o.largo ?? 1, L = BRACO.baixo, l = BRACO.cima * s;
+  const mao = une(0.03, elips([0, 0, L], [0.078 * s, 0.072 * s, 0.088 * s]), cap([-0.03, 0.045, L], [-0.065, 0.062, L + 0.045], 0.03 * s),
+    ...[0, 1, 2].map((i) => cap([0.035, 0.03 - i * 0.042, L + 0.045], [-0.02, 0.02 - i * 0.042, L + 0.08], 0.029 * s)));
+  return {
+    braco: [peca(o.manga, une(0.02, esfera([0, 0, 0], 0.09 * s), cap([0, 0, 0], [0, 0, l], 0.09 * s, 0.082 * s)), { rug: 0.7, h: 0.016 })],
+    mao: [peca(o.manga, cap([0, 0, 0], [0, 0, L - 0.07], 0.082 * s, 0.066 * s), { rug: 0.7, h: 0.016 }),
+      peca(o.luva, mao, { rug: 0.55, h: 0.011, erro: 0.0014 }), peca(o.luva, toro([0, 0, L - 0.08], 'z', 0.06 * s, 0.022), { rug: 0.55, h: 0.011 }), ...extra],
+  };
+}
+/** Tronco sentado e pernas. */
+function corpo(o: Roupa): Peca[] {
   const s = o.largo ?? 1, g = o.gordo ?? 1;
   const tronco = une(0.09, elips([0, 0.74, -0.2], [0.24 * s * g, 0.22, 0.2 * g]), elips([0, 0.98, -0.2], [0.215 * s, 0.18, 0.165]), espelha(esfera([0.185 * s, 1.04, -0.2], 0.085 * s)));
-  const braco = espelha(tubo([[0.2 * s, 1.05, -0.2], [0.345 * s, 0.93, -0.06], [0.27 * s, 0.9, 0.14], [0.185, 0.965, 0.27]], [0.09 * s, 0.085 * s, 0.072 * s, 0.065 * s]));
-  const mao = espelha(une(0.03, elips([0.175, 0.985, 0.31], [0.075 * s, 0.07 * s, 0.085 * s]), cap([0.135, 1.03, 0.3], [0.1, 1.045, 0.35], 0.028 * s),
-    ...[0, 1, 2].map((i) => cap([0.215 + i * 0.006, 1.01 - i * 0.042, 0.36], [0.16, 1.0 - i * 0.042, 0.395], 0.027 * s))));
   const perna = espelha(tubo([[0.12 * s, 0.63, -0.1], [0.17 * s, 0.73, 0.14], [0.17, 0.56, 0.38]], [0.11 * s, 0.095 * s, 0.075 * s]));
   const pe = espelha(une(0.04, elips([0.17, 0.56, 0.47], [0.075, 0.07, 0.13]), elips([0.17, 0.6, 0.55], [0.07, 0.08, 0.07])));
   return [
-    peca(o.roupa, tronco, { rug: 0.7, h: 0.018 }), peca(o.manga, braco, { rug: 0.7, h: 0.016 }),
-    peca(o.luva, mao, { rug: 0.55, h: 0.011, erro: 0.0014 }), peca(o.luva, espelha(gira(toro([0.2, 0.95, 0.235], 'z', 0.06 * s, 0.022), [-0.3, 0.4, 0], [0.2, 0.95, 0.235])), { rug: 0.55, h: 0.011 }),
+    peca(o.roupa, tronco, { rug: 0.7, h: 0.018 }), 
     peca(o.calca, perna, { rug: 0.75, h: 0.018 }), peca(o.sapato, pe, { rug: 0.4, h: 0.015 }),
   ];
 }
@@ -68,9 +78,9 @@ function pipoca(): Modelo {
       peca(0xffc873, elips([0, -0.055, 0.355], [0.042, 0.034, 0.035]), { rug: 0.5, ...fino }),
       peca(0xb06a1a, espelha(tubo([[0.08, 0.195, 0.31], [0.14, 0.215, 0.29], [0.2, 0.19, 0.255]], 0.014)), { rug: 0.7, ...fino }),
     ],
-    corpo: [...corpo({ roupa: 0xfff7ec, manga: 0xfff7ec, luva: 0xffb627, calca: 0xd62839, sapato: 0xffb627, largo: 1.02, gordo: 1.12 }),
+    ...veste({ roupa: 0xfff7ec, manga: 0xfff7ec, luva: 0xffb627, calca: 0xd62839, sapato: 0xffb627, largo: LARGO[0]!, gordo: 1.12 }, [
       faixa(0xd62839, t, inter(0, (x, _y, z) => (Math.abs(((Math.atan2(x, z + 0.2) / (Math.PI / 6) + 100) % 1) - 0.5) - 0.25) * 0.11, plano([0, 1, 0], 1.06)), { rug: 0.7, h: 0.013 }, 0.006),
-      gola(0xd62839, 0.14, 0.045), peca(0xd62839, espelha(toro([0.235, 1.03, -0.17], 'x', 0.07, 0.02)), { rug: 0.7, h: 0.012 })],
+      gola(0xd62839, 0.14, 0.045), peca(0xd62839, espelha(toro([0.235, 1.03, -0.17], 'x', 0.07, 0.02)), { rug: 0.7, h: 0.012 })]),
   };
 }
 
@@ -97,11 +107,11 @@ function jabuti(): Modelo {
       peca(0x58c7f2, espelha(gira(elips([0.115, 0.31, 0.17], [0.085, 0.085, 0.032]), [-0.95, 0.15, 0], [0.115, 0.31, 0.17])), { rug: 0.05, met: 0.25, h: 0.01 }),
       peca(0x6b3f22, cap([-0.03, 0.325, 0.18], [0.03, 0.325, 0.18], 0.016), { h: 0.01 }),
     ],
-    corpo: [...corpo({ roupa: 0xe8d98c, manga: P, luva: P, calca: 0x3f7f56, sapato: 0x7a4a26, largo: 1.0 }),
+    ...veste({ roupa: 0xe8d98c, manga: P, luva: P, calca: 0x3f7f56, sapato: 0x7a4a26, largo: LARGO[1]! }, [
       peca(0x6e4220, casco, { rug: 0.45, h: 0.018 }),
       peca((x, y, z) => { let m = 9; for (const d of placas) { const q = centro(d); m = Math.min(m, Math.hypot(x - q[0], y - q[1], z - q[2])); } return mistura(0xffcf4a, 0xa4632c, (m - 0.04) * 11); }, une(0, ...placas.map((d, i) => placa(d, i ? 0.155 : 0.17))), { rug: 0.35, h: 0.013, erro: 0.001 }),
       peca(0xf2e2ab, inter(0.02, toroElip(c, [0.475, 0.475], -0.355, 0.052), () => -1), { rug: 0.5, h: 0.016 }),
-      peca(0xe4572e, une(0.03, gira(toro([0, 1.13, -0.16], 'y', 0.15, 0.05), [0.15, 0, 0], [0, 1.13, -0.16]), esfera([0.1, 1.08, -0.02], 0.055), cap([0.11, 1.06, 0], [0.16, 0.9, 0.03], 0.035, 0.05)), { rug: 0.75, h: 0.014 })],
+      peca(0xe4572e, une(0.03, gira(toro([0, 1.13, -0.16], 'y', 0.15, 0.05), [0.15, 0, 0], [0, 1.13, -0.16]), esfera([0.1, 1.08, -0.02], 0.055), cap([0.11, 1.06, 0], [0.16, 0.9, 0.03], 0.035, 0.05)), { rug: 0.75, h: 0.014 })]),
   };
 }
 const toroElip = (c: V, r: readonly [number, number], z: number, t: number): F => (x, y, pz) => { const a = Math.atan2(y - c[1], x - c[0]), rr = (r[0] * r[1]) / Math.hypot(r[1] * Math.cos(a), r[0] * Math.sin(a)); return Math.hypot(Math.hypot(x - c[0], y - c[1]) - rr, pz - z) - t; };
@@ -130,10 +140,10 @@ function lina(): Modelo {
       peca(0xffbd9b, elips([0, -0.085, 0.325], [0.028, 0.022, 0.025]), { rug: 0.5, ...fino }),
       peca(P, espelha(elips([0.335, -0.02, 0.0], [0.04, 0.07, 0.05])), pele),
     ],
-    corpo: [...corpo({ roupa: 0xffffff, manga: C, luva: 0xffffff, calca: 0x2b3152, sapato: C, largo: 0.9 }),
+    ...veste({ roupa: 0xffffff, manga: C, luva: 0xffffff, calca: 0x2b3152, sapato: C, largo: LARGO[2]! }, [
       faixa(C, t, (x) => Math.abs(Math.abs(x) - 0.15) - 0.05, { rug: 0.7, h: 0.013 }), faixa(0xffc61a, t, (x) => Math.abs(x) - 0.012, { rug: 0.3, h: 0.01 }),
       faixa(0x2b3152, t, (_x, y) => Math.abs(y - 0.68) - 0.035, { rug: 0.5, h: 0.013 }, 0.01), gola(0xffffff, 0.125, 0.038),
-      peca(P, cap([0, 1.08, -0.17], [0, 1.25, -0.15], 0.085), pele)],
+      peca(P, cap([0, 1.08, -0.17], [0, 1.25, -0.15], 0.085), pele)]),
   };
 }
 
@@ -161,11 +171,11 @@ function faisca(): Modelo {
       peca(0x1f5fd6, inter(0.01, infla(cab, 0.01), caixa([0, 0.02, -0.33], [0.2, 0.14, 0.1], 0.05)), { rug: 0.3, h: 0.014 }),
       peca(0xff5d3b, une(0, ...[-0.1, 0, 0.1].map((x) => elips([x, 0.02, -0.33], [0.03, 0.03, 0.02]))), { luz: 0.6, rug: 0.2, h: 0.008 }),
     ],
-    corpo: [...corpo({ roupa: B, manga: 0x9aa2b0, luva: Y, calca: 0x9aa2b0, sapato: B, largo: 1.02, gordo: 1.02 }),
+    ...veste({ roupa: B, manga: 0x9aa2b0, luva: Y, calca: 0x9aa2b0, sapato: B, largo: LARGO[3]!, gordo: 1.02 }, [
       peca(0xe9eef7, inter(0.01, infla(t, 0.012), caixa([0, 0.92, 0], [0.13, 0.12, 0.2], 0.05)), { rug: 0.3, h: 0.012 }),
       peca(luz, elips([0, 0.94, -0.025], [0.06, 0.06, 0.025]), { luz: 1, h: 0.009 }),
-      peca(Y, espelha(une(0.01, esfera([0.235, 1.06, -0.2], 0.1), esfera([0.345, 0.92, -0.05], 0.082))), { rug: 0.3, h: 0.014 }),
-      peca(0x3a3e4b, une(0, ...[0, 1, 2].map((i) => toro([0, 1.12 + i * 0.045, -0.18], 'y', 0.08, 0.026))), { rug: 0.5, met: 0.5, h: 0.011 })],
+      peca(Y, espelha(une(0.01, esfera([0.235, 1.06, -0.2], 0.1))), { rug: 0.3, h: 0.014 }),
+      peca(0x3a3e4b, une(0, ...[0, 1, 2].map((i) => toro([0, 1.12 + i * 0.045, -0.18], 'y', 0.08, 0.026))), { rug: 0.5, met: 0.5, h: 0.011 })], [peca(Y, esfera([0, 0, 0], 0.086), { rug: 0.3, h: 0.014 })]),
   };
 }
 
@@ -192,14 +202,14 @@ function brasa(): Modelo {
       peca(0xd95f00, une(0.03, elips([0, -0.135, 0.31], [0.1, 0.045, 0.1]), cap([0, -0.135, 0.34], [0, -0.16, 0.42], 0.045, 0.02)), { rug: 0.3, ...fino }),
       peca(0x7c1016, espelha(elips([0.035, -0.03, 0.432], [0.012, 0.009, 0.01])), { h: 0.006 }),
     ],
-    corpo: [...corpo({ roupa: 0x2b2d42, manga: V1, luva: L, calca: 0x2b2d42, sapato: L, largo: 1.08, gordo: 1.02 }),
+    ...veste({ roupa: 0x2b2d42, manga: V1, luva: L, calca: 0x2b2d42, sapato: L, largo: LARGO[4]!, gordo: 1.02 }, [
       faixa(0xfff0d6, tronco0(1.08, 1.02), (x, y, z) => Math.max((Math.hypot(x / 0.11, (y - 1.0) / 0.19) - 1) * 0.11, -0.2 - z), { rug: 0.8, h: 0.013 }),
       faixa(A, tronco0(1.08, 1.02), (_x, y) => Math.abs(y - 0.7) - 0.022, { rug: 0.4, h: 0.012 }, 0.008),
       gola(0xfff0d6, 0.15, 0.06),
       // Cauda por cima do encosto
       peca((_x, y, z) => mistura(L, V1, (z + 1.12) * 3.2), une(0.02, pena([0, 0.98, -0.72], [0.55, 0, 0], 0.3), espelha(pena([0.15, 0.95, -0.7], [0.5, 0.35, 0], 0.27)), espelha(pena([0.27, 0.9, -0.66], [0.45, 0.65, 0], 0.22))), { rug: 0.55, h: 0.013 }),
       // Penas nos ombros
-      peca(L, espelha(une(0.02, ...[0, 1, 2].map((i) => cap([0.25, 1.05 - i * 0.05, -0.2], [0.42 - i * 0.02, 1.02 - i * 0.07, -0.33], 0.06, 0.008)))), { rug: 0.55, h: 0.013 })],
+      peca(L, espelha(une(0.02, ...[0, 1, 2].map((i) => cap([0.25, 1.05 - i * 0.05, -0.2], [0.42 - i * 0.02, 1.02 - i * 0.07, -0.33], 0.06, 0.008)))), { rug: 0.55, h: 0.013 })]),
   };
 }
 
@@ -225,12 +235,11 @@ function trovao(): Modelo {
       peca(0xffc61a, inter(0.01, toro([0, -0.16, 0.47], 'z', 0.06, 0.018), plano([0, 1, 0], -0.13)), { rug: 0.2, met: 1, h: 0.008 }),
       faixa(0x4d1b3d, focinho, (x, y, z) => Math.max(Math.abs(y + 0.235 - x * x * 0.9) - 0.012, Math.abs(x) - 0.17, 0.2 - z), { h: 0.007 }, 0.002),
     ],
-    corpo: [...corpo({ roupa: 0x8ed12f, manga: P, luva: P, calca: 0x2b2d42, sapato: 0x2b2d42, largo: 1.34, gordo: 1.0 }),
+    ...veste({ roupa: 0x8ed12f, manga: P, luva: P, calca: 0x2b2d42, sapato: 0x2b2d42, largo: LARGO[5]!, gordo: 1.0 }, [
       faixa(0x2b2d42, tronco0(1.34), (x) => Math.abs(Math.abs(x) - 0.17) - 0.04, { rug: 0.5, h: 0.015 }, 0.012),
       faixa(0xffe14d, tronco0(1.34), (x, y, z) => raioPlano(x, y - 0.95) + (z > -0.2 ? 9 : 0), { rug: 0.4, h: 0.011 }, 0.008),
       peca(0xffc61a, espelha(cil([0.165, 0.9, -0.005], 'z', 0.03, 0.035, 0.012)), { rug: 0.2, met: 1, h: 0.01 }),
-      peca(0x2b2d42, espelha(gira(toro([0.265, 0.935, 0.18], 'z', 0.1, 0.03), [-0.2, 0.6, 0], [0.265, 0.935, 0.18])), { rug: 0.5, h: 0.012 }),
-      peca(P, cap([0, 1.05, -0.2], [0, 1.28, -0.12], 0.19, 0.17), pele)],
+      peca(P, cap([0, 1.05, -0.2], [0, 1.28, -0.12], 0.19, 0.17), pele)], [peca(0x2b2d42, toro([0, 0, 0.24], 'z', 0.1, 0.03), { rug: 0.5, h: 0.012 })]),
   };
 }
 /** Raio em duas dimensões, para pintar nas costas. */
@@ -248,5 +257,5 @@ const ESTILOS: Estilo[] = [
 ];
 export const pilotos = (): Record<string, Modelo> => Object.fromEntries([pipoca, jabuti, lina, faisca, brasa, trovao].map((f, i) => {
   const m = f(), k = kart(ESTILOS[i]!);
-  return [`piloto${i}`, { corpo: [...k.corpo!, ...m.corpo!], cabeca: m.cabeca!, roda: k.roda! }];
+  return [`piloto${i}`, { corpo: [...k.corpo!, ...m.corpo!], cabeca: m.cabeca!, braco: m.braco!, mao: m.mao!, roda: k.roda! }];
 }));

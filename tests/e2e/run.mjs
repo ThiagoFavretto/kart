@@ -258,6 +258,18 @@ async function online(browser) {
   await shot(a.page, 'sala');
   await a.page.click('#go');
   for (const p of [a.page, bp]) { await until(p, () => !window.__kart.demo); await autopilot(p); }
+  // Anota, na tela do Beto, os gestos e os itens na mão dos outros pilotos.
+  await bp.evaluate(() => {
+    const { view, race } = window.__kart;
+    window.__gestos = new Set();
+    view.karts.forEach((m, i) => {
+      if (i === race.me.id) return;
+      const faz = m.arms.faz.bind(m.arms);
+      m.arms.faz = (g) => { window.__gestos.add(g); faz(g); };
+    });
+    window.__naMao = 0;
+    setInterval(() => { window.__naMao = Math.max(window.__naMao, view.karts.filter((m, i) => i !== race.me.id && m.arms.palma.children.length).length); }, 100);
+  });
   // Compara onde cada um se vê com onde o outro o vê.
   const gaps = [];
   for (let n = 0; n < 20; n++) {
@@ -271,6 +283,9 @@ async function online(browser) {
   gaps.sort((p, q) => p - q);
   for (const p of [a.page, bp]) await until(p, () => window.__kart.race.world.ended && !document.getElementById('results').hidden, null, 260000);
   const [ra, rb] = [await table(a.page), await table(bp)];
+  const visto = await bp.evaluate(() => ({ gestos: [...window.__gestos].sort(), naMao: window.__naMao }));
+  assert.ok(visto.naMao > 0, 'o item aparece na mão dos outros');
+  for (const g of ['ativa', 'festeja', 'lanca', 'lancaTras']) assert.ok(visto.gestos.includes(g), `gesto dos outros: ${g}`);
   await shot(a.page, 'online-resultado');
   assert.equal((await a.page.evaluate(() => window.__kart.race.world.karts.filter((k) => k.finish === null).length)), 0, 'todos chegam');
   assert.deepEqual(ra, rb, 'os dois veem a mesma classificação');

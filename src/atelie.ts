@@ -1,12 +1,16 @@
 /**
  * Ateliê: mostra os modelos de perto, com a luz do jogo. Só para desenvolvimento.
  * ?m=piloto0,piloto1 escolhe modelos; &v=frente,costas,lado,cima escolhe vistas; &d=distância; &y=altura; &longe=1 mostra a versão leve.
+ * &pose=segura|arrasta|atingido|vence|perde|lanca:0.2|ativa:0.3 põe o piloto na pose, com o tempo do gesto em segundos; &i=disc põe o item na mão.
  */
 import * as THREE from 'three';
 import { forma, nomes } from './render/art/loja.ts';
 import { ajusta, ambiente, CEU } from './render/art/luz.ts';
 import { pintura } from './render/art/material.ts';
 import { CABECA, EIXOS, CARROCERIA } from './render/art/medidas.ts';
+import { handModel } from './render/models.ts';
+import { Bracos, type Gesto } from './render/piloto.ts';
+import type { Item } from './sim/items.ts';
 
 const q = new URLSearchParams(location.search);
 const pede = q.get('m')?.split(',') ?? [...new Set(nomes().map((n) => n.split('.')[0]!))];
@@ -30,6 +34,12 @@ const grupos = pede.map((m) => {
   if (piloto >= 0 && !q.has('solto')) {
     const [x, f, t] = EIXOS[CARROCERIA[piloto]!], [y, s] = CABECA[piloto]!;
     poe(`${m}.corpo`); poe(`${m}.cabeca`, 0, y, -0.16, s);
+    const bracos = new Bracos(piloto, g, mat), [pose, quando] = (q.get('pose') ?? '').split(':'), estado = { volante: 0, segura: pose === 'segura', arrasta: pose === 'arrasta', atingido: pose === 'atingido', fim: pose === 'vence' || pose === 'perde' ? pose : null } as const;
+    bracos.atualiza({ ...estado, segura: true }, 0, 9);
+    if (quando) { bracos.faz(pose as Gesto); for (let t = 0; t < Number(quando); t += 1 / 60) bracos.atualiza(estado, t, 1 / 60); }
+    else bracos.atualiza(estado, 0, 9);
+    const item = q.get('i') as Item | null;
+    if (item) bracos.palma.add(handModel(item));
     for (const a of [-1, 1]) { poe(`${m}.roda`, a * x, 0.34, f); poe(`${m}.roda`, a * x, 0.34, t); }
   } else nos.forEach((n) => poe(n));
   cena.add(g);

@@ -98,7 +98,8 @@ export class OnlineRace {
       // Colocação e chegada valem na hora; o fim da corrida vem junto com o último estado.
       k.place = q.place;
       k.finish ??= q.finish;
-      if (k !== me) continue;
+      // Os acontecimentos chegam na hora: o lado do arremesso vem do estado mais novo.
+      if (k !== me) { k.input.back = q.back; continue; }
       k.coins = q.coins;
       // Ignora os itens do servidor enquanto ele não souber do último uso.
       if (me.uses !== this.usesSeen) { this.usesSeen = me.uses; this.usesWait = 20; }

@@ -12,7 +12,7 @@ export interface Thing {
   id: number; kind: ThingKind; owner: number;
   x: number; y: number; z: number; dir: number; speed: number;
   track: Projection; age: number; bounces: number; target: number;
-  /** Bumerangue: lançamentos que ainda sobram. */
+  /** Bumerangue: lançamentos que ainda sobram. Bomba: 1 se foi jogada para a frente. */
   left: number;
 }
 export interface GameEvent { type: EventType; kart: number; value: number; x: number; y: number; z: number; item?: Item; hit?: C.HitKind }
@@ -22,6 +22,8 @@ export interface Entry { name: string; driver: number; control: Control }
 
 const THING_RADIUS = 30;
 const BLAST = 130;
+/** Quadros que a bomba jogada para a frente passa no ar; decisão nossa. */
+const BOMB_FLIGHT = 30;
 const WAVE = 220;
 
 export class World {
@@ -139,8 +141,8 @@ export class World {
       if (b.control !== 'remote') { b.x += nx * push * (1 - share); b.z += nz * push * (1 - share); }
       if (push > 3) this.emit('bump', a);
       if (!this.authority) continue;
-      if (a.star > 0 || a.rocket > 0) this.hit(b, a.star > 0 ? 'star' : 'rocket');
-      if (b.star > 0 || b.rocket > 0) this.hit(a, b.star > 0 ? 'star' : 'rocket');
+      if (a.star > 0 || a.rocket > 0) this.hit(b, a.star > 0 ? 'star' : 'rocket', a.id);
+      if (b.star > 0 || b.rocket > 0) this.hit(a, b.star > 0 ? 'star' : 'rocket', b.id);
     }
   }
 
@@ -266,7 +268,7 @@ export class World {
         if (item === 'bomb') this.explode({ owner: k.id, x, z, y: k.y });
         else if (!HOLDABLE.has(item)) { takeGift(o, item); this.hitInfo.item = item; this.emit('gift', o); }
         // F33: dois escudos se gastam juntos.
-        else if (!this.guard(o, x, z)) this.hit(o, item === 'oil' ? 'oil' : 'disc');
+        else if (!this.guard(o, x, z)) this.hit(o, item === 'oil' ? 'oil' : 'disc', k.id);
       }
     }
   }
@@ -334,7 +336,7 @@ export class World {
     if (!this.authority || k.bite <= P.auto - P.open) return;
     const x = k.x + Math.sin(k.yaw) * P.reach, z = k.z + Math.cos(k.yaw) * P.reach;
     const near = (o: { x: number; z: number }) => Math.hypot(o.x - x, o.z - z) < P.radius;
-    for (const o of this.karts) if (o !== k && o.respawn <= 0 && Math.abs(o.y - k.y) < 30 && near(o)) this.hit(o, 'plant');
+    for (const o of this.karts) if (o !== k && o.respawn <= 0 && Math.abs(o.y - k.y) < 30 && near(o)) this.hit(o, 'plant', k.id);
     this.things = this.things.filter((e) => e.kind === 'wasp' || !near(e));
     this.track.coins.forEach((c, i) => { if (this.coins[i]! <= 0 && Math.abs(this.track.delta(c.s, k.track.s)) < 200 && near(this.track.place(c.s, c.d))) this.takeCoin(k, i); });
   }
@@ -359,7 +361,9 @@ export class World {
     const reach = kind === 'bomb' && !back ? 260 : 48;
     const x = k.x + Math.sin(dir) * reach, z = k.z + Math.cos(dir) * reach;
     const target = kind === 'hunter' && !back ? (this.karts.find((o) => o.place === k.place - 1)?.id ?? -1) : -1;
-    return this.add(kind, { x, z, i: k.track.i, dir, owner: k.id, target });
+    const e = this.add(kind, { x, z, i: k.track.i, dir, owner: k.id, target });
+    if (kind === 'bomb' && !back) e.left = 1;
+    return e;
   }
   /** Põe um objeto na pista; `i` é o trecho onde procurar a altura do chão. */
   add(kind: ThingKind, at: { x: number; z: number; i: number; dir: number; owner: number; target: number }): Thing {
@@ -392,19 +396,20 @@ export class World {
 
   private wave(k: Kart): void {
     this.things = this.things.filter((e) => Math.hypot(e.x - k.x, e.z - k.z) > WAVE);
-    for (const o of this.karts) if (o !== k && Math.hypot(o.x - k.x, o.z - k.z) < WAVE) this.hit(o, 'wave');
+    for (const o of this.karts) if (o !== k && Math.hypot(o.x - k.x, o.z - k.z) < WAVE) this.hit(o, 'wave', k.id);
   }
 
   private storm(k: Kart): void {
     this.rareLock = 30 * C.FPS;
-    for (const o of this.karts) if (o.place < k.place && o.finish === null) this.hit(o, 'storm');
+    for (const o of this.karts) if (o.place < k.place && o.finish === null) this.hit(o, 'storm', k.id);
   }
 
-  hit(k: Kart, kind: C.HitKind): boolean {
+  /** `by`: quem acertou, ou -1. */
+  hit(k: Kart, kind: C.HitKind, by = -1): boolean {
     if (isInvincible(k)) return false;
     hitKart(k, kind);
     this.hitInfo.hit = kind;
-    this.emit('hit', k);
+    this.emit('hit', k, by);
     return true;
   }
 
@@ -437,6 +442,8 @@ export class World {
     }
     if (e.kind === 'bomb' && e.age > 150) { this.explode(e); return false; }
 
+    // A bomba jogada para a frente voa meio segundo antes de tocar o chão.
+    if (e.kind === 'bomb' && e.left && e.age < BOMB_FLIGHT) return e.age > -Infinity; // -Infinity: destruída por outro objeto
     for (const k of this.karts) {
       if ((e.owner === k.id && e.age < 30) || k.ghost > 0) continue;
       const dx = k.x - e.x, dz = k.z - e.z;
@@ -446,7 +453,7 @@ export class World {
       // Item segurado atrás bloqueia o que vem por trás (F6).
       const fromBehind = -(Math.sin(k.yaw) * -dx + Math.cos(k.yaw) * -dz) > 0;
       if (k.held && e.speed > 0 && fromBehind) { k.held = null; this.emit('block', k); return false; }
-      this.hit(k, e.kind === 'oil' || e.kind === 'fire' ? e.kind : 'disc');
+      this.hit(k, e.kind === 'oil' || e.kind === 'fire' ? e.kind : 'disc', e.owner);
       return false;
     }
     // Discos destroem óleo e outros discos.
@@ -477,7 +484,7 @@ export class World {
     for (const k of this.karts) {
       if (k === o || k.ghost > 0 || k.respawn > 0 || Math.hypot(k.x - e.x, k.z - e.z) > C.RING.reach || Math.abs(k.y - e.y) > 30) continue;
       if (this.guard(k, e.x, e.z)) { e.bounces = 1; continue; }
-      if (Math.hypot(k.x - e.x, k.z - e.z) < THING_RADIUS) this.hit(k, 'disc');
+      if (Math.hypot(k.x - e.x, k.z - e.z) < THING_RADIUS) this.hit(k, 'disc', e.owner);
     }
     for (const q of this.things) if (q.speed < 20 && q.kind !== 'bomb' && q.kind !== 'boomerang' && Math.hypot(q.x - e.x, q.z - e.z) < 26) q.age = -Infinity;
     return true;
@@ -514,7 +521,7 @@ export class World {
 
   private explode(e: { owner: number; x: number; y: number; z: number }): void {
     this.events.push({ type: 'explode', kart: e.owner, value: 0, x: e.x, y: e.y, z: e.z });
-    for (const k of this.karts) if (Math.hypot(k.x - e.x, k.z - e.z) < BLAST) this.hit(k, 'blast');
+    for (const k of this.karts) if (Math.hypot(k.x - e.x, k.z - e.z) < BLAST) this.hit(k, 'blast', e.owner);
   }
 
   private rank(): void {

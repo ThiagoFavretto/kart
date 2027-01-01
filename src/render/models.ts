@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import type { Item } from '../sim/items.ts';
+import { type Item, RING } from '../sim/items.ts';
 import type { ThingKind } from '../sim/world.ts';
 import { chama, type Chama } from './art/efeitos.ts';
 import { forma } from './art/loja.ts';
 import { pintura } from './art/material.ts';
 import { CABECA, CARROCERIA, EIXOS } from './art/medidas.ts';
+import { Bracos } from './piloto.ts';
 
 /** Monta no jogo os modelos esculpidos em tools/arte. Medidas em metros: 1 unidade do jogo = 0,05 m. */
 export const SCALE = 0.05;
@@ -27,6 +28,7 @@ export interface KartModel {
   front: THREE.Object3D[];
   head: THREE.Object3D;
   held: THREE.Group;
+  arms: Bracos;
   flames: Chama[];
   rocket: THREE.Mesh;
   /** O brilho próprio deste material serve ao Prisma. */
@@ -63,6 +65,8 @@ export function kartModel(driver: number): KartModel {
     body.add(pivot);
     if (z > 0) front.push(pivot);
   }
+  const arms = new Bracos(driver, body, tint);
+  malhas.push(...arms.malhas);
   const held = new THREE.Group();
   held.position.set(0, 0.25, -2);
   root.add(held);
@@ -82,7 +86,7 @@ export function kartModel(driver: number): KartModel {
   shadow.scale.set(2.5, 1, 3.5);
   let longe = false;
   return {
-    root, body, wheels, front, head, held, flames, rocket, tint, shadow,
+    root, body, wheels, front, head, held, arms, flames, rocket, tint, shadow,
     detail(far) {
       if (far === longe) return;
       longe = far;
@@ -106,6 +110,20 @@ const THING: Record<ThingKind, string> = { oil: 'i_oleo', disc: 'i_verde', hunte
 /** Peças que giram em volta do kart ou aparecem na mão. */
 const PIECE: Partial<Record<Item, string>> = { ...THING, turbo: 'i_turbo', gold: 'i_ouro', coin: 'i_moeda', star: 'i_prisma', squid: 'i_lula', ghost: 'i_fantasma', storm: 'i_apagao', wave: 'i_onda', rocket: 'i_foguete' };
 export function itemModel(item: Item): THREE.Mesh { return peca(`${PIECE[item]!}.tudo`); }
+/** Item na mão do piloto: peça única, centrada e com o mesmo tamanho para todos. */
+export function handModel(item: Item): THREE.Group {
+  const g = new THREE.Group(), dentro = new THREE.Group(), anel = RING[item];
+  if (item === 'plant') dentro.add(plantModel().root);
+  else if (item === 'wasp') dentro.add(thingModel('wasp'));
+  else if (item === 'eight') anel!.forEach((p, i) => { const m = itemModel(p), a = (i * Math.PI) / 4; m.position.set(Math.sin(a) * 1.3, 0, Math.cos(a) * 1.3); m.scale.setScalar(0.75); dentro.add(m); });
+  else dentro.add(itemModel(anel?.[0] ?? item));
+  const caixa = new THREE.Box3().setFromObject(dentro), e = caixa.getBoundingSphere(new THREE.Sphere()), s = (item === 'eight' ? 0.44 : 0.36) / e.radius;
+  dentro.scale.setScalar(s);
+  // A base do item encosta na palma.
+  dentro.position.copy(e.center).multiplyScalar(-s).y = -caixa.min.y * s - 0.03;
+  g.add(dentro);
+  return g;
+}
 export function thingModel(kind: ThingKind): THREE.Group {
   const g = new THREE.Group();
   g.add(peca(`${THING[kind]}.tudo`));
