@@ -3,7 +3,7 @@ import { ITEM_HELP, ITEM_LABEL, ITEMS } from './sim/items.ts';
 import type { Kart } from './sim/kart.ts';
 import { SUNFLOWER, Track } from './sim/track.ts';
 import { type Entry, lapOf, World } from './sim/world.ts';
-import { Sound } from './audio/sound.ts';
+import { CHANNELS, Sound } from './audio/sound.ts';
 import { NetClient, type OnlineRace } from './net/client.ts';
 import { cleanName, type ServerMessage } from './net/protocol.ts';
 import { View } from './render/view.ts';
@@ -82,7 +82,7 @@ function begin(entries: Entry[], me: number, seed: number, online: boolean): voi
   paused = false;
   view.load(world, kart);
   hud.load(world);
-  sound.startRace();
+  sound.startRace(kart);
   show(null);
   (document.activeElement as HTMLElement | null)?.blur();
 }
@@ -214,6 +214,20 @@ click('again', () => { if (net) { attract(); drawLobby(); show('lobby'); } else 
 const mute = () => { $('mute').textContent = sound.muted ? 'Som: desligado' : 'Som: ligado'; $('mute').setAttribute('aria-pressed', String(sound.muted)); };
 click('mute', () => { sound.toggle(); mute(); $('mute').blur(); });
 mute();
+const CHANNEL_LABEL = { motor: 'Motor', efeitos: 'Efeitos', musica: 'Música' };
+const sliders = [...document.querySelectorAll('.volumes')].flatMap((box) => CHANNELS.map((ch) => {
+  const label = document.createElement('label'), range = Object.assign(document.createElement('input'), { type: 'range', min: '0', max: '100', value: String(Math.round(sound.volume[ch] * 100)) });
+  range.addEventListener('input', () => {
+    sound.unlock();
+    sound.setVolume(ch, Number(range.value) / 100);
+    for (const s of sliders) if (s.ch === ch) s.range.value = range.value;
+  });
+  // Um toque para ouvir o volume escolhido; motor e música já se ouvem na corrida.
+  range.addEventListener('change', () => { if (ch === 'efeitos') sound.beep(); });
+  label.append(CHANNEL_LABEL[ch], range);
+  box.append(label);
+  return { ch, range };
+}));
 addEventListener('keydown', () => sound.unlock(), { once: true });
 
 function pause(on: boolean): void {
@@ -237,7 +251,7 @@ function step(): void {
   net?.after();
   for (const e of world.events) {
     view.event(e);
-    if (!demo) { sound.event(e, me.id); announce(e.type, e.kart === me.id, e.value, e.item); }
+    if (!demo) { sound.event(e, me); announce(e.type, e.kart === me.id, e.value, e.item); }
   }
   world.events.length = 0;
   if (demo) { if (world.ended) attract(); return; }
@@ -262,7 +276,7 @@ function step(): void {
   // O alarme acelera conforme a distância diminui.
   const near = threats[0];
   if (!near) race.alarm = 0;
-  else if (--race.alarm <= 0) { sound.alarm(near.kind); race.alarm = Math.max(7, Math.min(40, near.gap / 25)); }
+  else if (--race.alarm <= 0) { sound.alarm(near.kind, 1 - Math.min(1, near.gap / 1500)); race.alarm = Math.max(14, Math.min(48, near.gap / 22)); }
   if (me.finish !== null) {
     race.done++;
     if (race.done > 2.5 * FPS && race.done % 30 === 0) { results(); if ($('results').hidden) show('results'); }

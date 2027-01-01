@@ -100,3 +100,7 @@ dd { margin: 0; }
 
 #loading { position: fixed; inset: 0; z-index: 50; display: grid; place-content: center; gap: 14px; text-align: center; color: #fff; font-size: 20px; font-weight: 700; background: linear-gradient(#3f9bea, #a9dcff 60%, #7ec850 60%); }
 #loading b { font-size: 96px; line-height: 1; font-style: italic; color: var(--sun); -webkit-text-stroke: 14px var(--ink); paint-order: stroke fill; }
+
+.volumes { display: grid; gap: 8px; }
+.volumes label { display: grid; grid-template-columns: 80px 1fr; font-weight: 700; }
+.volumes input { width: 100%; accent-color: var(--orange); }

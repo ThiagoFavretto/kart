@@ -14,6 +14,7 @@
     "build": "vite build",
     "preview": "vite preview --port 4173 --strictPort",
     "arte": "node tools/arte/gerar.ts",
+    "som": "node tools/som/medir.mjs",
     "e2e": "node tests/e2e/run.mjs",
     "check": "npm run typecheck && npm run test && npm run build"
   },

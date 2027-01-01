@@ -32,6 +32,12 @@ Consultadas em 01/01/2027. Confiança: **A** = fabricante ou documentação ofic
 | F26 | [Mario Wiki: Planta Piranha](https://www.mariowiki.com/Piranha_Plant) | B | morde sozinha de tempos em tempos ou pelo botão, gasta tempo a cada mordida, dá impulso, come itens, moedas e pilotos à frente |
 | F27 | [Mario Wiki: Casco Vermelho](https://www.mariowiki.com/Red_Shell) | B | no Deluxe, fica mais lento ao travar no alvo; em 200cc dá para escapar com impulso |
 | F28 | [GIGAZINE: velocidade das classes](https://gigazine.net/gsc_news/en/20250603-mario-kart-cc/) | C | medição de fã: 200cc é cerca de 1,5 vez o 150cc |
+| F29 | [80.lv: som de Need for Speed Unbound](https://80.lv/articles/a-deep-dive-into-need-for-speed-unbound-s-sound-design) | B | o cansaço com o motor é um problema grande do gênero; recuaram o motor e deram lugar ao ar |
+| F30 | [BeamNG: ajuste de motor](https://documentation.beamng.com/modding/vehicle/sections/sounds/engine_audio/) | A | volume e timbre do motor mudam com a carga do acelerador |
+| F31 | [A Sound Effect: imersão](https://www.asoundeffect.com/game-audio-immersion/) | B | repetição cansa; camadas separadas reduzem o problema |
+| F32 | [Splice: áudio do Mario Kart 8](https://splice.com/blog/mario-kart-8-game-audio-fantastic/) | B | o tom do motor acompanha a aceleração; o impulso tem som próprio |
+
+F29 a F32 foram lidas pelo resumo da busca, não pela página inteira.
 
 Velocidade dos cascos em número: procurada em 01/01/2027 na Mario Wiki, no wiki de modificação do MK8 e em planilhas da comunidade, sem resultado. O aviso de casco do MK8 também não tem descrição escrita em fonte que abriu.
 

@@ -101,6 +101,11 @@ async function items(browser) {
   await page.click('#menu details:last-of-type summary');
   await shot(page, 'menu-itens');
   assert.equal(await page.locator('#items li').count(), 15);
+  await page.click('#menu details:has(.volumes) summary');
+  await page.locator('#menu .volumes input').first().fill('30');
+  assert.equal(await page.locator('#pause .volumes input').first().inputValue(), '30');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('kart.volume')).motor), 0.3);
+  await shot(page, 'volume');
   await page.click('#solo');
   await until(page, () => window.__kart.race.world.t > 3);
   const setup = (s, item) => page.evaluate(([s, item]) => {
@@ -254,9 +259,11 @@ const stop = await serve();
 const browser = await launch();
 try {
   const jobs = { controls, items, solo, online, server };
-  // Sem argumento, joga tudo ao mesmo tempo; com argumentos, só os roteiros pedidos.
+  // Os controles dependem do tempo das teclas: rodam sozinhos, antes dos outros.
+  // Sem argumento, joga o resto ao mesmo tempo; com argumentos, só os roteiros pedidos.
   const names = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(jobs);
-  const done = await Promise.allSettled(names.map((n) => jobs[n](browser)));
+  const all = (list) => Promise.allSettled(list.map((n) => jobs[n](browser)));
+  const done = [...await all(names.filter((n) => n === 'controls')), ...await all(names.filter((n) => n !== 'controls'))];
   for (const d of done) if (d.status === 'rejected') { console.error(d.reason); process.exitCode = 1; }
 } finally {
   await browser.close();
