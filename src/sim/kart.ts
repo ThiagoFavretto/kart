@@ -60,6 +60,8 @@ export interface Kart {
   seen: number;
   /** Poderes ganhos nessa fileira. */
   boxGot: number;
+  /** Últimos itens sorteados para ele, do mais novo para o mais velho. */
+  drawn: { item: Item; t: number }[];
   gasSince: number | null;
   place: number;
   finish: number | null;
@@ -92,7 +94,7 @@ export function createKart(id: number, name: string, driver: number, control: Co
     track: { ...noTrack(p.i), s: track.wrap(-back), d, y: p.y }, prog: -back,
     drift: 0, charge: 0, driftHeld: false, driftWanted: false, boost: 0, boostPower: 1, boostAccel: 0, trick: false, launched: false, glide: false, wet: false,
     draft: 0, offroad: false, coins: 0, slots: [null, null], held: null, itemHeld: false, uses: 0,
-    stop: 0, safe: 0, star: 0, rocket: 0, shrink: 0, gold: 0, fire: 0, shots: 0, plant: 0, bite: 0, ghost: 0, ink: 0, pick: -1, boxAt: -Infinity, wave: 0, under: -1, seen: -1, boxGot: 0, stall: 0, respawn: 0, gasSince: null,
+    stop: 0, safe: 0, star: 0, rocket: 0, shrink: 0, gold: 0, fire: 0, shots: 0, plant: 0, bite: 0, ghost: 0, ink: 0, pick: -1, boxAt: -Infinity, wave: 0, under: -1, seen: -1, boxGot: 0, drawn: [], stall: 0, respawn: 0, gasSince: null,
     place: id + 1, finish: null, skill: 1, lane: 0, route: 0, itemWait: 0, stuck: 0,
   };
 }

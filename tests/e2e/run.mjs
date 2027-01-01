@@ -337,6 +337,27 @@ const perigosa = (n, nome, golpe) => async (browser) => {
 };
 const fogo = perigosa(3, 'Vulcão Fornalha', 'fire'), ruinas = perigosa(4, 'Ruínas dos Colossos', 'crush');
 
+/** Ilhas do Vento: as duas voltas inteiras, com voos, argolas e molas. */
+async function ilhas(browser) {
+  const { page, errors } = await open(browser);
+  await page.click('#menu .track:nth-of-type(5)');
+  await page.click('#solo');
+  assert.equal(await page.evaluate(() => window.__kart.race.world.track.name), 'Ilhas do Vento');
+  await page.evaluate(() => { window.__voos = 0; let voava = false; setInterval(() => { const g = window.__kart.race.me.glide; if (g && !voava) window.__voos++; voava = g; }, 40); });
+  await autopilot(page, true);
+  await until(page, () => window.__kart.race.me.glide, null, 120000);
+  await shot(page, 'ilhas-voo');
+  await until(page, () => window.__kart.race.me.prog > window.__kart.race.world.track.length, null, 240000);
+  await shot(page, 'ilhas-volta');
+  await until(page, () => window.__kart.race.me.finish !== null, null, 300000);
+  await page.waitForSelector('#results:not([hidden])', { timeout: 8000 });
+  const i = await info(page), voos = await page.evaluate(() => window.__voos);
+  assert.ok(voos >= 6, `poucos voos: ${voos}`);
+  assert.deepEqual(errors, []);
+  await page.close();
+  say(`ok Ilhas do Vento: ${i.place}º em ${(i.finish / 60).toFixed(1)} s, ${voos} voos`);
+}
+
 const salaEm = (n, nome) => async (browser) => {
   const a = await open(browser);
   // O segundo jogador fica a 120 ms de ida e 120 ms de volta, como quem joga longe do servidor.
@@ -448,7 +469,7 @@ const salaEm = (n, nome) => async (browser) => {
   say(`ok online: mesma classificação nos dois; diferença de posição mediana ${gaps[gaps.length >> 1].toFixed(0)} un, maior ${gaps.at(-1).toFixed(0)} un`);
   say(`${nome}: ${ra.join(' | ')}`);
 };
-const online = salaEm(2, 'Cânion das Cachoeiras'), sala = salaEm(4, 'Ruínas dos Colossos');
+const online = salaEm(2, 'Cânion das Cachoeiras'), onlineIlhas = salaEm(5, 'Ilhas do Vento'), sala = salaEm(4, 'Ruínas dos Colossos');
 
 /** Mensagens ruins não derrubam o servidor; servidor dormindo avisa e tenta de novo. */
 async function server(browser) {
@@ -478,7 +499,7 @@ async function server(browser) {
 const stop = await serve();
 const browser = await launch();
 try {
-  const jobs = { controls, testes, items, solo, canion, fogo, ruinas, online, sala, server };
+  const jobs = { controls, testes, items, solo, canion, fogo, ruinas, ilhas, online, onlineIlhas, sala, server };
   // Os controles dependem do tempo das teclas: rodam sozinhos, antes dos outros.
   // Sem argumento, joga o resto ao mesmo tempo; com argumentos, só os roteiros pedidos.
   const names = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(jobs);

@@ -266,8 +266,8 @@ export function buildCanyon(track: Track): Scenery {
   const group = new THREE.Group(), vale = new Vale(track), matas: Mata[] = [], ceu = sky(), chao = rocha(vale.nivel);
   const mata = (nome: string, m: THREE.Matrix4[], o: MataOpcoes = {}) => { if (m.length) { const x = new Mata(nome, m, o); matas.push(x); group.add(x.group); } };
   group.add(ceu, terrain(vale, chao, 260, -48, -24), water(vale, vale.nivel, { x: -30, z: 0, w: 560, l: 620 }), ...roads(track, chao), ...areal(track), ...ponte(track, vale, mata));
-  for (const p of track.ramps) group.add(ramp(track, p.s, p.d, p.w, p.len, p.h, p.glide));
-  for (const p of track.pads) group.add(pad(track, p.s, p.d, p.w, p.len));
+  for (const p of track.ramps) group.add(ramp(track, p.s, p.d, p.w, p.len, p.h, p.glide, p.b));
+  for (const p of track.pads) group.add(pad(track, p.s, p.d, p.w, p.len, p.b));
   group.add(gate(track));
   stands(track, vale, mata, [-170, 150, 430], false);
   // Arcos de pedra sobre a pista; no caminho estreito, um deles tem cortina d'água.

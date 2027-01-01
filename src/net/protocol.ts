@@ -4,7 +4,7 @@ import { type ThingKind, THINGS, type GameEvent, type World } from '../sim/world
 import { wrapAngle } from '../sim/track.ts';
 
 /** Aumente ao mudar qualquer mensagem. */
-export const PROTOCOL = 8;
+export const PROTOCOL = 9;
 export const SNAPSHOT_EVERY = 3;
 export const NAME_MAX = 14;
 

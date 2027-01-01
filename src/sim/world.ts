@@ -1,6 +1,6 @@
 import * as C from './constants.ts';
 import { assistSteer, botSkill, driveBot } from './bot.ts';
-import { full, HOLDABLE, type Item, RING, rollItem, SAFE_FROM_GHOST, SHIELD } from './items.ts';
+import { family, full, HOLDABLE, type Item, RING, rollItem, SAFE_FROM_GHOST, SHIELD } from './items.ts';
 import {
   type Control, createKart, driveKart, type Emit, type EventType, giveBoost, hitKart, isInvincible, type Kart, rescue, ringAngle, ringFront, shiftSlots, type Slot, statsOf, takeGift, tickTimers, wash,
 } from './kart.ts';
@@ -217,11 +217,17 @@ export class World {
     const free = k.slots.indexOf(null);
     if (free < 0 || k.rocket > 0) return;
     const lead = Math.max(...this.karts.filter((o) => o.finish === null).map((o) => o.prog), k.prog);
+    const have = k.slots.flatMap((s) => (s ? [s.item] : []));
+    if (k.held) have.push(k.held);
+    // O bumerangue no ar ainda volta para ele.
+    if (this.things.some((e) => e.kind === 'boomerang' && e.owner === k.id)) have.push('boomerang');
+    k.drawn = k.drawn.filter((d) => this.t - d.t < C.RECENT.frames).slice(0, C.RECENT.count);
     const item = rollItem(
-      { distance: lead - k.prog, idle: k.speed < 1, other: k.slots[1 - free]?.item ?? null, rareLocked: this.rareLock > 0, plantOut: this.karts.some((o) => o.plant > 0 || o.slots.some((s) => s?.item === 'plant')),
+      { distance: lead - k.prog, idle: k.speed < 1, have, recent: k.drawn.map((d) => d.item), rareLocked: this.rareLock > 0, plantOut: this.karts.some((o) => o.plant > 0 || o.slots.some((s) => s?.item === 'plant')),
         ghostOut: this.karts.some((o) => o.ghost > 0 || o.slots.some((s) => s?.item === 'ghost')) },
       () => this.random(),
     );
+    k.drawn.unshift({ item, t: this.t });
     k.slots[free] = { item, n: full(item), roll: C.ROLL_FRAMES };
   }
 
@@ -278,9 +284,11 @@ export class World {
   private haunt(k: Kart): void {
     k.ghost = C.GHOST_FRAMES;
     if (!this.authority) return;
-    const prey = this.karts.filter((o) => o.place < k.place && o.finish === null && o.slots[0] && o.slots[0].roll <= 0 && !SAFE_FROM_GHOST.has(o.slots[0].item));
+    // O que ele já tem não conta como alvo.
+    const has = k.slots[0] && family(k.slots[0].item);
+    const prey = this.karts.filter((o) => o.place < k.place && o.finish === null && o.slots[0] && o.slots[0].roll <= 0 && family(o.slots[0].item) !== has && !SAFE_FROM_GHOST.has(o.slots[0].item));
     const from = prey[Math.floor(this.random() * prey.length)];
-    if (!from) { this.receive(k, 'turbo'); return; }
+    if (!from) { this.receive(k, has === 'turbo' ? 'coin' : 'turbo'); return; }
     const { item } = from.slots[0]!;
     shiftSlots(from);
     this.receive(k, item);

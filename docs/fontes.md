@@ -55,6 +55,10 @@ Consultadas em 01/01/2027. Confiança: **A** = fabricante ou documentação ofic
 | F49 | [Mario Wiki: Thwomp Ruins](https://www.mariowiki.com/Thwomp_Ruins) | B | começo ao ar livre, túnel com rolos de pedra, trecho aberto com três rotas, duas pedras que esmagam perto do fim, voo e reta |
 | F50 | [Mario Wiki: Thwomp](https://www.mariowiki.com/Thwomp) | B | no Mario Kart caem e sobem em ritmo fixo, sem esperar o piloto; quem está embaixo é esmagado, e no Wii encostar do lado não faz rodar |
 | F51 | [Mario Wiki: Fire Bar](https://www.mariowiki.com/Fire_Bar) | B | bolas de fogo em linha que giram em volta de um bloco e queimam quem passa por elas |
+| F53 | [Mario Wiki: Cloudtop Cruise](https://www.mariowiki.com/Cloudtop_Cruise) | B | pista entre nuvens, com voo de asa e estrutura própria no céu |
+| F54 | [Mario Wiki: Mount Wario](https://www.mariowiki.com/Mount_Wario) | B | percurso comprido com menos repetição, dividido em três trechos, com voos |
+| F55 | [Mario Wiki: Big Blue](https://www.mariowiki.com/Big_Blue) | B | percurso único em trechos, com caminhos separados, argolas de impulso e voos |
+| F56 | [Mario Wiki: Sunshine Airport](https://www.mariowiki.com/Sunshine_Airport) | B | caminho por cima e por baixo do mesmo obstáculo e dois voos |
 | F52 | [Gamer Journalist: itens para trás no 8 Deluxe](https://gamerjournalist.com/how-to-put-items-behind-you-mario-kart-8-deluxe/) e [Prima Games: itens](https://primagames.com/eguides/mario-kart-8-deluxe-eguide/how-to-drive/items) | C | analógico para a frente com o botão de item joga a banana adiante; só o botão deixa atrás; distância do arremesso não aparece |
 
 F52 foi lida pelo resumo da busca. F29 a F32 foram lidas pelo resumo da busca, não pela página inteira.

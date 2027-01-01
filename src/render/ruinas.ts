@@ -68,8 +68,8 @@ export function buildRuins(track: Track): Scenery {
   // Mato alto do atalho.
   const mato = new THREE.MeshStandardMaterial({ color: 0x4f8f2c, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   track.lanes.forEach((_, b) => group.add(ribbon(track, (i) => { const s = track.at(i); return s.rough ? [[s.w / 2 + 14, 0.03], [s.w / 4, 0.14], [0, 0.08], [-s.w / 4, 0.14], [-s.w / 2 - 14, 0.03]] : null; }, mato, 300, b)));
-  for (const p of track.ramps) group.add(ramp(track, p.s, p.d, p.w, p.len, p.h, p.glide));
-  for (const p of track.pads) group.add(pad(track, p.s, p.d, p.w, p.len));
+  for (const p of track.ramps) group.add(ramp(track, p.s, p.d, p.w, p.len, p.h, p.glide, p.b));
+  for (const p of track.pads) group.add(pad(track, p.s, p.d, p.w, p.len, p.b));
   group.add(gate(track));
   stands(track, chao, mata, [-170, 150, 430], false);
 

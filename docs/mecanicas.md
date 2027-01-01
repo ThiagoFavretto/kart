@@ -55,6 +55,9 @@ Nomes próprios; função equivalente à do MK8.
 - Atingido: perde 3 moedas (F8), fica parado e depois invencível pelos quadros de F1. Isso também responde à queixa de golpes em sequência (F12).
 
 ## Pistas grandes
+- **Voltas por pista (F54, F55):** pista muito comprida tem menos voltas; a Ilhas do Vento tem duas. Número: decisão nossa.
+- **Argolas (F55):** quem passa voando por dentro ganha o impulso de uma placa. Raio de 130: decisão nossa.
+- **Molas:** tambor que joga para cima e permite manobra, como a laje dos Colossos. Decisão nossa.
 - **Caminhos divididos (F43):** a posição num desvio vale a distância equivalente na pista principal, então colocação, volta e itens funcionam nos dois.
 - **Atalho de terreno ruim (F43):** a areia corta a velocidade como qualquer terreno fora da pista; só compensa com impulso. Conferido em teste.
 - **Asa (F42):** abre sozinha na rampa azul-clara e não se recolhe; vira-se com a direção normal. Queda, salto e aderência: decisão nossa.

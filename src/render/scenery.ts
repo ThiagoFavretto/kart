@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { BASE, type Track, VERGE } from '../sim/track.ts';
+import { BASE, type Sample, type Track, VERGE } from '../sim/track.ts';
 import { forma } from './art/loja.ts';
 import { CEU } from './art/luz.ts';
 import { pintura, TEMPO } from './art/material.ts';
+import { buildIslands } from './ilhas.ts';
 import { buildRuins } from './ruinas.ts';
 import { buildVolcano } from './vulcao.ts';
 import { buildCanyon } from './canion.ts';
@@ -19,7 +20,7 @@ export const HAZE = 0xc9e8f8;
 const AGUA = -1.1;
 
 export function buildScenery(track: Track): Scenery {
-  return track.theme === 'canion' ? buildCanyon(track) : track.theme === 'fogo' ? buildVolcano(track) : track.theme === 'ruinas' ? buildRuins(track) : buildMeadow(track);
+  return track.theme === 'canion' ? buildCanyon(track) : track.theme === 'fogo' ? buildVolcano(track) : track.theme === 'ruinas' ? buildRuins(track) : track.theme === 'ilhas' ? buildIslands(track) : buildMeadow(track);
 }
 
 function buildMeadow(track: Track): Scenery {
@@ -225,10 +226,26 @@ export const vira = (s: number, p: (readonly [number, number])[]): (readonly [nu
 /** O ponto ao lado dessa amostra cai dentro do asfalto de outro caminho? */
 export function coberto(track: Track, i: number, d: number, folga = 0): boolean {
   const b = Math.floor((i + BASE / 2) / BASE), p = track.at(i), x = p.x + p.tz * d, z = p.z - p.tx * d;
-  return track.lanes.some((l, c) => c !== b && l.samples.some((q) => {
+  return vizinhos(track, x, z, 480 + folga).some(({ q, b: c }) => {
+    // Trecho de voo não tem asfalto que cubra nada.
+    if (c === b || q.air) return false;
     const dx = x - q.x, dz = z - q.z;
     return Math.abs(q.y - p.y) < 60 && Math.abs(dx * q.tx + dz * q.tz) <= track.step * 0.6 && Math.abs(dx * q.tz - dz * q.tx) < q.w / 2 + folga;
-  }));
+  });
+}
+export interface Vizinho { q: Sample; b: number; /** Índice na pista inteira, como em `track.at`. */ i: number }
+const GRADES = new WeakMap<Track, Map<string, Vizinho[]>>(), LADO = 400;
+/** Amostras de todos os caminhos perto de um ponto, sem percorrer a pista inteira. */
+export function vizinhos(track: Track, x: number, z: number, raio: number): Vizinho[] {
+  let g = GRADES.get(track);
+  if (!g) {
+    g = new Map();
+    for (const [b, l] of track.lanes.entries()) l.samples.forEach((q, k) => { const c = `${Math.floor(q.x / LADO)},${Math.floor(q.z / LADO)}`; (g!.get(c) ?? g!.set(c, []).get(c)!).push({ q, b, i: b * BASE + k }); });
+    GRADES.set(track, g);
+  }
+  const out: Vizinho[] = [];
+  for (let i = Math.floor((x - raio) / LADO); i <= Math.floor((x + raio) / LADO); i++) for (let j = Math.floor((z - raio) / LADO); j <= Math.floor((z + raio) / LADO); j++) out.push(...(g.get(`${i},${j}`) ?? []));
+  return out;
 }
 
 export function roads(track: Track, beira: THREE.Material, piso?: THREE.Material): THREE.Object3D[] {
@@ -317,7 +334,7 @@ function setas(fundo: string, borda: string, luz: string, forca: number): THREE.
   return m;
 }
 
-export function ramp(track: Track, s: number, d: number, w: number, len: number, h: number, voo = false): THREE.Object3D {
+export function ramp(track: Track, s: number, d: number, w: number, len: number, h: number, voo = false, b = 0): THREE.Object3D {
   const [W, L, H] = [w * SCALE, len * SCALE, h * SCALE], g = new THREE.Group();
   const shape = new THREE.Shape([new THREE.Vector2(-0.1, -0.1), new THREE.Vector2(L, -0.1), new THREE.Vector2(L, H - 0.03), new THREE.Vector2(0, -0.03)]);
   const corpo = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: W, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.1, bevelSegments: 3 }).rotateY(-Math.PI / 2).translate(W / 2, 0, 0), new THREE.MeshStandardMaterial({ color: 0xd5dcea, roughness: 0.45 }));
@@ -330,10 +347,10 @@ export function ramp(track: Track, s: number, d: number, w: number, len: number,
   topo.scale.y = -1; (topo.material as THREE.Material).side = THREE.DoubleSide;
   topo.receiveShadow = true;
   g.add(corpo, topo);
-  return onTrack(track, s, d, g, 0.02);
+  return onTrack(track, s, d, g, 0.02, b);
 }
 
-export function pad(track: Track, s: number, d: number, w: number, len: number): THREE.Object3D {
+export function pad(track: Track, s: number, d: number, w: number, len: number, b = 0): THREE.Object3D {
   const [W, L] = [w * SCALE, len * SCALE], g = new THREE.Group();
   const base = new THREE.Mesh(new RoundedBoxGeometry(W + 0.35, 0.16, L + 0.35, 3, 0.07), new THREE.MeshStandardMaterial({ color: 0x2b3044, roughness: 0.4, metalness: 0.5 }));
   base.position.set(0, 0, L / 2); base.receiveShadow = true;
@@ -342,7 +359,7 @@ export function pad(track: Track, s: number, d: number, w: number, len: number):
   const luz = new THREE.Mesh(geo, setas('#ff6a00', '#d42a00', '#fff27a', 0.45));
   luz.position.set(0, 0.09, L / 2);
   g.add(base, luz);
-  return onTrack(track, s, d, g);
+  return onTrack(track, s, d, g, 0, b);
 }
 
 export const MODELO = pintura(), VENTO = pintura({ balanco: true });
@@ -376,7 +393,7 @@ export function gate(track: Track): THREE.Object3D {
 }
 
 // ---------- cópias ----------
-export interface MataOpcoes { mat?: THREE.Material; some?: number; perto?: number; sombra?: boolean; cores?: number[]; fixa?: boolean }
+export interface MataOpcoes { mat?: THREE.Material; some?: number; perto?: number; sombra?: boolean; cores?: number[]; fixa?: boolean; /** Lado do bloco, em metros. */ bloco?: number }
 /** Muitas cópias de um modelo, em blocos que trocam de detalhe e somem com a distância. */
 export class Mata {
   readonly group = new THREE.Group();
@@ -384,7 +401,7 @@ export class Mata {
   private readonly o: MataOpcoes;
   constructor(nome: string, spots: THREE.Matrix4[], o: MataOpcoes) {
     this.o = o;
-    const mapa = new Map<string, THREE.Matrix4[]>(), L = 48;
+    const mapa = new Map<string, THREE.Matrix4[]>(), L = o.bloco ?? 48;
     for (const s of spots) { const k = `${Math.floor(s.elements[12] / L)},${Math.floor(s.elements[14] / L)}`; (mapa.get(k) ?? mapa.set(k, []).get(k)!).push(s); }
     const cor = new THREE.Color();
     for (const lista of mapa.values()) {

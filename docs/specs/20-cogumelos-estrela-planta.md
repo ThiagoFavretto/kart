@@ -11,3 +11,7 @@ Pedido do Thiago.
 ## Planta: o que estava errado
 O golpe existia, mas só valia até 95 à frente, por 10 quadros, em mordidas de tempos em tempos. A 100 de distância, comum na corrida, nunca acertava.
 Agora alcança 145 em linha reta, vale por 24 quadros e morde sozinha quando alguém entra no alcance. O intervalo, o impulso, o gasto de tempo e a direção (à frente e um pouco de lado) são de F26; alcance, janela e mordida por proximidade são decisão nossa.
+
+## Sorteio sem repetição
+- [x] Os dois espaços nunca ficam com o mesmo item, na caixa simples, na dupla ou pelo Fantasma. Simples e triplo contam como o mesmo; item na mão e bumerangue no ar também contam.
+- [x] Os últimos 4 itens sorteados, em até 25 s, saem com 15% do peso normal. As chances por distância do líder (F3) valem para o resto. Decisão nossa.

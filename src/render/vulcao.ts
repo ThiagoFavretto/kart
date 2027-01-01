@@ -91,8 +91,8 @@ export function buildVolcano(track: Track): Scenery {
   // Passarelas maciças: paredes de pedra até dentro da lava.
   const at = (i: number) => track.at(i);
   track.lanes.forEach((_, b) => group.add(...lados((s) => ribbon(track, (i) => { const q = at(i), h = q.w / 2; return q.fall ? vira(s, [[h + 10, 0.03], [h + 22, 0.05], [h + 25, -0.3], [h + 32, -2.2], [h + 46, (track.lava! - q.y) * SCALE - 1]]) : null; }, solo, 90, b))));
-  for (const p of track.ramps) group.add(ramp(track, p.s, p.d, p.w, p.len, p.h, p.glide));
-  for (const p of track.pads) group.add(pad(track, p.s, p.d, p.w, p.len));
+  for (const p of track.ramps) group.add(ramp(track, p.s, p.d, p.w, p.len, p.h, p.glide, p.b));
+  for (const p of track.pads) group.add(pad(track, p.s, p.d, p.w, p.len, p.b));
   group.add(gate(track));
   stands(track, chao, mata, [-170, 150, 430], false);
 

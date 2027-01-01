@@ -38,12 +38,12 @@ describe('corrida completa', () => {
 });
 
 describe('sorteio', () => {
-  const ctx = { distance: 0, idle: false, other: null as Item | null, rareLocked: false, plantOut: false, ghostOut: false, bot: false };
-  const many = (c: Partial<typeof ctx>) => {
+  const ctx = { distance: 0, idle: false, have: [] as Item[], recent: [] as Item[], rareLocked: false, plantOut: false, ghostOut: false };
+  const many = (c: Partial<typeof ctx>, vezes = 20000) => {
     let s = 1;
     const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
     const n = new Map<string, number>();
-    for (let i = 0; i < 20000; i++) { const it = rollItem({ ...ctx, ...c }, r); n.set(it, (n.get(it) ?? 0) + 1); }
+    for (let i = 0; i < vezes; i++) { const it = rollItem({ ...ctx, ...c }, r); n.set(it, (n.get(it) ?? 0) + 1); }
     return n;
   };
   it('na frente só vem item fraco, na proporção de F3', () => {
@@ -60,7 +60,29 @@ describe('sorteio', () => {
     const n = many({ distance: 20000, idle: true });
     for (const x of ['star', 'rocket', 'storm', 'gold', 'turbo3']) expect(n.has(x)).toBe(false);
   });
-  it('com moeda guardada não vem outra (F13)', () => expect(many({ other: 'coin' }).has('coin')).toBe(false));
+  it('com moeda guardada não vem outra (F13)', () => expect(many({ have: ['coin'] }).has('coin')).toBe(false));
+  it('o que já está guardado não sai de novo, nem na versão tripla, em nenhuma distância', () => {
+    for (const [d] of ITEM_TABLE) for (const have of ITEMS) for (const idle of [false, true]) {
+      const n = many({ distance: Math.min(d, 30000), have: [have], idle, rareLocked: true, plantOut: true, ghostOut: true }, 300), nome = have.replace('3', '');
+      for (const x of n.keys()) expect(x.replace('3', ''), `${d} ${have}`).not.toBe(nome);
+    }
+  });
+  it('o que acabou de sair fica raro, sem sumir', () => {
+    const antes = many({ distance: 500 }).get('hunter')!, depois = many({ distance: 500, recent: ['hunter'] }).get('hunter')!;
+    expect(depois).toBeGreaterThan(0);
+    expect(depois / antes).toBeLessThan(0.25);
+  });
+  it('na corrida, caixas simples e duplas nunca deixam dois iguais', () => {
+    const w = new World(track, grid(12), 9);
+    let pares = 0;
+    while (!w.ended && w.t < 9000) {
+      w.step();
+      // Roubo e bumerangue entregam fora do sorteio: aqui só interessa a caixa.
+      for (const e of w.events) if (e.type === 'box') { const [a, b] = w.karts[e.kart]!.slots; if (a && b) { pares++; expect(a.item.replace('3', '')).not.toBe(b.item.replace('3', '')); } }
+      w.events = [];
+    }
+    expect(pares).toBeGreaterThan(10);
+  });
   it('bola de fogo e planta saem no meio do pelotão; só uma planta por vez (F3, F5)', () => {
     const n = many({ distance: 1500 });
     expect(n.get('fire')! / n.get('plant')!).toBeCloseTo(10 / 15, 1);

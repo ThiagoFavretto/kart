@@ -119,6 +119,14 @@ describe('fantasma (F38)', () => {
     run(w, 301);
     expect(w.hit(w.karts[1]!, 'disc')).toBe(true);
   });
+  it('não traz repetido para quem já tem o mesmo item', () => {
+    const w = still(2);
+    w.step();
+    give(w, 0, 'turbo3'); give(w, 1, 'ghost');
+    w.karts[1]!.slots[1] = { item: 'turbo', n: 1, roll: 0 };
+    press(w, 1);
+    expect(w.karts[1]!.slots.map((s) => s?.item)).toEqual(['turbo', 'coin']);
+  });
   it.each(['plant', 'rocket', 'ghost'] as const)('não leva %s e dá um turbo no lugar', (item) => {
     const w = still(2);
     w.step();

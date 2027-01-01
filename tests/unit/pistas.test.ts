@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BASE, noTrack, Track, VERGE } from '../../src/sim/track.ts';
-import { CANYON, TRACKS } from '../../src/sim/pistas/index.ts';
+import { CANYON, ISLANDS, TRACKS } from '../../src/sim/pistas/index.ts';
 import { type Entry, World } from '../../src/sim/world.ts';
 import type { Kart } from '../../src/sim/kart.ts';
 
@@ -149,5 +149,34 @@ describe.each(TRACKS.map((t) => [t.name, t] as const))('%s', (_, def) => {
     expect(Math.max(...(times as number[])) - Math.min(...(times as number[]))).toBeLessThan(60 * 30);
     if (def.branches) expect(lanes.has(1)).toBe(true);
     if (def === CANYON) { const lap = Math.min(...(times as number[])) / 180; expect(lap).toBeGreaterThan(45); expect(lap).toBeLessThan(65); }
+  });
+});
+
+describe('Ilhas do Vento (spec 21)', () => {
+  const t = new Track(ISLANDS);
+  const solo = () => { const w = new World(t, [{ name: 'a', driver: 2, control: 'human' }], 1); w.t = 1; return w; };
+  const poe = (w: World, s: number, d: number, y: number, b = 0) => { const k = w.karts[0]!, p = t.place(s, d, b); Object.assign(k, { x: p.x, y: p.y + y, z: p.z, yaw: p.heading, dir: p.heading, prog: s, speed: 9 }); k.input.gas = true; t.project(p.x, p.z, p.i, k.track); return k; };
+  it('tem duas voltas e fica na altura que cabe na mensagem da rede', () => {
+    expect(t.laps).toBe(2);
+    for (const l of t.lanes) for (const s of l.samples) expect(Math.abs(s.y) + 600).toBeLessThan(1600);
+  });
+  it('a mola joga para cima e dá para fazer manobra', () => {
+    const w = solo(), p = t.pads.find((q) => q.spring && !q.b)!, k = poe(w, p.s - 20, p.d, 0);
+    let alto = 0;
+    for (let i = 0; i < 60; i++) { w.step(); alto = Math.max(alto, k.y - k.track.y); }
+    expect(alto).toBeGreaterThan(40);
+  });
+  it('a argola dá impulso só a quem voa por dentro', () => {
+    const passa = (d: number) => { const w = solo(), h = t.hoops[1]!, k = poe(w, h.s - 60, h.d + d, 0); Object.assign(k, { y: h.y + 10, glide: true, grounded: false }); for (let i = 0; i < 12; i++) w.step(); return k.boost > 0; };
+    expect(passa(0)).toBe(true);
+    expect(passa(-280)).toBe(false);
+  });
+  it('onde um caminho passa por cima do outro, cabe um kart com folga', () => {
+    const todos = t.lanes.flatMap((l, b) => l.samples.map((s, i) => ({ s, b, i })));
+    for (const a of todos) for (const c of todos) {
+      const v = a.s.y - c.s.y, longe = a.b !== c.b || Math.abs(a.i - c.i) > 40;
+      // Até 60 é junção: os dois estão no mesmo chão.
+      if (longe && v > 130 && !a.s.air && Math.hypot(a.s.x - c.s.x, a.s.z - c.s.z) < 100) expect(v).toBeGreaterThan(150);
+    }
   });
 });

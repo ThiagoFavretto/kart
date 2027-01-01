@@ -68,8 +68,10 @@ export interface RollContext {
   distance: number;
   /** Parado ou de ré. */
   idle: boolean;
-  /** Item já guardado: duas moedas seguidas não saem (F13). */
-  other: Item | null;
+  /** Itens que o piloto já tem, na mão ou nos espaços: nenhum deles sai de novo, nem na versão tripla (pedido do Thiago; só a moeda vem de F13). */
+  have: readonly Item[];
+  /** Sorteados para ele há pouco: saem bem menos. */
+  recent: readonly Item[];
   /** Casco azul e Apagão ficam um tempo fora depois de usados. */
   rareLocked: boolean;
   /** Já há uma planta em jogo: só uma por vez (F5). */
@@ -78,15 +80,21 @@ export interface RollContext {
   ghostOut: boolean;
 }
 
+/** Simples e triplo contam como o mesmo item. */
+export const family = (item: Item): Item => RING[item]?.[0] ?? item;
+/** Peso de um item que acabou de sair para o mesmo piloto: decisão nossa. */
+const AGAIN = 0.15;
+
 export function rollItem(ctx: RollContext, random: () => number): Item {
   const row = ctx.idle ? ITEM_TABLE[0]! : ITEM_TABLE.find(([d]) => ctx.distance <= d)!;
+  const have = ctx.have.map(family), recent = ctx.recent.map(family);
   const allowed = (item: Item) =>
     !(ctx.idle && STRONG.has(item)) &&
     !(item === 'plant' && ctx.plantOut) &&
     !(item === 'ghost' && ctx.ghostOut) &&
-    !(item === 'coin' && ctx.other === 'coin') &&
+    !have.includes(family(item)) &&
     !(ctx.rareLocked && (item === 'blue' || item === 'storm'));
-  const weights = row[1].map((w, i) => (allowed(ITEMS[i]!) ? w : 0));
+  const weights = row[1].map((w, i) => (allowed(ITEMS[i]!) ? w * (recent.includes(family(ITEMS[i]!)) ? AGAIN : 1) : 0));
   let pick = random() * weights.reduce((a, b) => a + b, 0);
   for (let i = 0; i < weights.length; i++) {
     pick -= weights[i]!;

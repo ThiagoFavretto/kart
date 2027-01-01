@@ -1,4 +1,4 @@
-import { DRIVERS, FPS, LAPS, MAX_KARTS } from './sim/constants.ts';
+import { DRIVERS, FPS, MAX_KARTS } from './sim/constants.ts';
 import { ITEM_HELP, ITEM_LABEL, ITEMS } from './sim/items.ts';
 import type { Kart } from './sim/kart.ts';
 import { TRACKS } from './sim/pistas/index.ts';
@@ -17,7 +17,7 @@ import { TestPanel } from './ui/testes.ts';
 const SERVER = (import.meta.env.VITE_SERVER_URL as string | undefined) ?? (import.meta.env.DEV || location.hostname === 'localhost' ? `ws://${location.hostname}:8787` : '');
 const tracks = TRACKS.map((t) => new Track(t));
 /** Uma linha sobre cada pista, na ordem de TRACKS. */
-const TRACK_NOTE = ['curta, curvas abertas e uma ponte', 'longa, com voo de asa, lago e dois caminhos', 'lava, barras de fogo, gêiseres e martelos', 'selva, colossos que esmagam e pedras rolando'];
+const TRACK_NOTE = ['curta, curvas abertas e uma ponte', 'longa, com voo de asa, lago e dois caminhos', 'lava, barras de fogo, gêiseres e martelos', 'selva, colossos que esmagam e pedras rolando', 'enorme: duas voltas, quatro voos e caminhos por cima e por baixo'];
 const view = new View($<HTMLCanvasElement>('view'));
 usePhotos(retratos());
 const hud = new Hud();
@@ -305,8 +305,8 @@ function step(): void {
   const lap = lapOf(me, world.track);
   if (lap > race.lap && me.finish === null && !testing) {
     race.lap = lap;
-    hud.note(lap === LAPS ? 'Última volta!' : `Volta ${lap}`, 110);
-    sound.lap(lap === LAPS);
+    hud.note(lap === world.track.laps ? 'Última volta!' : `Volta ${lap}`, 110);
+    sound.lap(lap === world.track.laps);
   }
   const against = me.speed > 2 && Math.cos(me.dir - world.track.at(me.track.i).heading) < -0.3;
   race.wrong = against ? race.wrong + 1 : 0;
