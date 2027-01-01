@@ -119,3 +119,4 @@ dd { margin: 0; }
 #test select { padding: 3px 5px; border-radius: 8px; border: 2px solid #c4cfe2; background: #fff; min-width: 0; flex: 1; }
 #hud.testing #order, #hud.testing #lap { display: none; }
 #hud.testing #coins { left: 30px; }
+#ink { inset: 0; width: 100%; height: 100%; }

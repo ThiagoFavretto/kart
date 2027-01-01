@@ -4,7 +4,14 @@ const s = (body: string) => `<svg viewBox="0 0 48 48" aria-hidden="true">${body}
 const bolt = (x: number, y: number, k: number, c: string) => `<path transform="translate(${x} ${y}) scale(${k})" d="M14 0 0 18h9l-4 14L22 11h-10z" fill="${c}" stroke="#14233f" stroke-width="2" stroke-linejoin="round"/>`;
 const shell = (c: string, d: string, extra = '') => `${extra}<path d="M5 31C5 14 14 7 24 7s19 7 19 24z" fill="${c}" stroke="#14233f" stroke-width="2"/><path d="M24 13l8 5-3 9H19l-3-9zM8 27l6-7 3 8zM40 27l-6-7-3 8z" fill="${d}"/><rect x="2" y="30" width="44" height="9" rx="4.5" fill="#fff3d6" stroke="#14233f" stroke-width="2"/>`;
 /** Desenhos próprios; cada item tem forma própria, além da cor. */
+const three = (body: string) => s([[0, 22], [24, 22], [12, 0]].map(([x, y]) => `<g transform="translate(${x} ${y}) scale(.5)">${body}</g>`).join(''));
+const DROP = '<path d="M24 4c8 12 14 18 14 26a14 12 0 0 1-28 0C10 22 16 16 24 4z" fill="#7b2cbf" stroke="#14233f" stroke-width="2"/>';
 export const ICONS: Record<Item, string> = {
+  oil3: three(DROP), disc3: three(shell('#2fb344', '#1b7f2c')), hunter3: three(shell('#e5262b', '#a5141c')),
+  squid: s('<path d="M24 2c12 8 13 18 11 26H13C11 20 12 10 24 2z" fill="#8a3ffc"/><path d="M14 28v16M21 28v18M28 28v18M34 28v16" stroke="#ff5fa2" stroke-width="5" stroke-linecap="round"/><circle cx="19" cy="22" r="4" fill="#fff"/><circle cx="29" cy="22" r="4" fill="#fff"/>'),
+  ghost: s('<path d="M8 44V22a16 18 0 0 1 32 0v22l-6-5-5 5-5-5-5 5-5-5z" fill="#d9fff8" stroke="#14233f" stroke-width="2"/><path d="M9 17h30v9H9z" fill="#2a2350"/><circle cx="19" cy="21" r="3" fill="#fff6a8"/><circle cx="29" cy="21" r="3" fill="#fff6a8"/>'),
+  boomerang: s('<path d="M6 40 20 12q4-7 8 0l14 28" fill="none" stroke="#ff9d2e" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>'),
+  eight: s('<text x="24" y="42" font-size="48" font-weight="900" text-anchor="middle" fill="#ffc61a" stroke="#14233f" stroke-width="2">8</text>'),
   oil: s('<path d="M24 4c8 12 14 18 14 26a14 12 0 0 1-28 0C10 22 16 16 24 4z" fill="#7b2cbf" stroke="#14233f" stroke-width="2"/><ellipse cx="19" cy="30" rx="3" ry="5" fill="#d9b8ff"/>'),
   disc: s(shell('#2fb344', '#1b7f2c')),
   // O vermelho leva uma ponta em cima, para distinguir sem depender da cor.

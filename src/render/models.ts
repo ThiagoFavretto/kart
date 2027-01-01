@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Item } from '../sim/items.ts';
 import type { ThingKind } from '../sim/world.ts';
 import { chama, type Chama } from './art/efeitos.ts';
 import { forma } from './art/loja.ts';
@@ -101,7 +102,10 @@ export function plantModel(): { root: THREE.Group; head: THREE.Group; upper: THR
   return { root, head, upper, lower };
 }
 
-const THING: Record<ThingKind, string> = { oil: 'i_oleo', disc: 'i_verde', hunter: 'i_vermelho', bomb: 'i_bomba', wasp: 'i_vespa', fire: 'i_fogo' };
+const THING: Record<ThingKind, string> = { oil: 'i_oleo', disc: 'i_verde', hunter: 'i_vermelho', bomb: 'i_bomba', wasp: 'i_vespa', fire: 'i_fogo', boomerang: 'i_bumerangue' };
+/** Peças que giram em volta do kart ou aparecem na mão. */
+const PIECE: Partial<Record<Item, string>> = { ...THING, turbo: 'i_turbo', gold: 'i_ouro', coin: 'i_moeda', star: 'i_prisma', squid: 'i_lula', ghost: 'i_fantasma', storm: 'i_apagao', wave: 'i_onda', rocket: 'i_foguete' };
+export function itemModel(item: Item): THREE.Mesh { return peca(`${PIECE[item]!}.tudo`); }
 export function thingModel(kind: ThingKind): THREE.Group {
   const g = new THREE.Group();
   g.add(peca(`${THING[kind]}.tudo`));

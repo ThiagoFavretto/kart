@@ -1,8 +1,9 @@
-import { DRIVERS, FIRE_FRAMES, FPS, GOLD_FRAMES, LAPS, PLANT, STAR_FRAMES, STAR_POWER } from '../sim/constants.ts';
-import { ITEM_LABEL, ITEMS } from '../sim/items.ts';
-import type { Kart } from '../sim/kart.ts';
+import { DRIVERS, FIRE_FRAMES, FPS, GHOST_FRAMES, GOLD_FRAMES, LAPS, PLANT, STAR_FRAMES, STAR_POWER } from '../sim/constants.ts';
+import { count, ITEM_LABEL, ITEMS, RING } from '../sim/items.ts';
+import { type Kart, ringFront } from '../sim/kart.ts';
 import { lapOf, type Threat, type World } from '../sim/world.ts';
 import { FACES, ICONS } from './icons.ts';
+import { Ink } from './tinta.ts';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 export const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
@@ -18,11 +19,13 @@ export class Hud {
   private noteTimer = 0;
   private path: [number, number][] = [];
   private frame = 0;
+  private readonly ink = new Ink();
 
   load(world: World): void {
     this.last.clear();
     $('big').textContent = $('note').textContent = '';
     $('danger').replaceChildren();
+    this.ink.show(0);
     const xs = world.track.samples.map((s) => s.x), zs = world.track.samples.map((s) => s.z);
     const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
     const k = 312 / Math.max(x1 - x0, z1 - z0);
@@ -62,21 +65,22 @@ export class Hud {
     this.set('coins', String(me.coins), (v) => { $('coins').textContent = v; });
     me.slots.forEach((s, i) => {
       const rolling = s && s.roll > 0;
-      const item = s ? (rolling ? ITEMS[Math.floor(this.frame / 5 + i * 3) % ITEMS.length]! : s.item) : null;
-      this.set(`slot${i}`, item ? `${item}${rolling ? '' : `!${s!.n}`}` : '', () => {
+      const item = s ? (rolling ? ITEMS[Math.floor(this.frame / 5 + i * 3) % ITEMS.length]! : s.out && s.item === 'eight' ? RING.eight![ringFront(s, world.t)]! : s.item) : null, left = s ? count(s.n) : 0;
+      this.set(`slot${i}`, item ? `${item}${rolling ? '' : `!${left}`}` : '', () => {
         const el = $('slots').children[i]!;
         // Conteúdo fixo do próprio jogo, sem texto de jogadores.
-        el.innerHTML = item ? ICONS[item] + (!rolling && s!.n > 1 ? `<em>${s!.n}</em>` : '') : '';
+        el.innerHTML = item ? ICONS[item] + (!rolling && left > 1 ? `<em>${left}</em>` : '') : '';
         el.classList.toggle('ready', !!item && !rolling);
       });
     });
     this.set('speed', me.boost > 0 || me.rocket > 0 || (me.star > 0 && STAR_POWER > 1) ? '1' : '0', (v) => { $('speed').style.opacity = v; });
-    const on = me.plant > 0 ? 'plant' : me.fire > 0 ? 'fire' : me.gold > 0 ? 'gold' : me.star > 0 ? 'star' : null;
+    this.ink.show(me.ink);
+    const on = me.ghost > 0 ? 'ghost' : me.plant > 0 ? 'plant' : me.fire > 0 ? 'fire' : me.gold > 0 ? 'gold' : me.star > 0 ? 'star' : null;
     this.set('active', on ? on + (on === 'fire' ? me.shots : '') : '', () => {
       $('active').hidden = !on;
       $('active').innerHTML = on ? ICONS[on] + (on === 'fire' ? `<em>${me.shots}</em>` : '') : '';
     });
-    if (on) $('active').style.setProperty('--left', String(me[on] / { plant: PLANT.frames, fire: FIRE_FRAMES, gold: GOLD_FRAMES, star: STAR_FRAMES }[on]));
+    if (on) $('active').style.setProperty('--left', String(me[on] / { plant: PLANT.frames, fire: FIRE_FRAMES, gold: GOLD_FRAMES, star: STAR_FRAMES, ghost: GHOST_FRAMES }[on]));
     if (this.frame % 6 === 0) this.order(world, me);
     if (this.frame % 2 === 0) this.map(world, me);
   }

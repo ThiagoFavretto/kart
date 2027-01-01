@@ -1,5 +1,5 @@
 import { type Kart, statsOf, turboStage } from './kart.ts';
-import { HOLDABLE } from './items.ts';
+import { HOLDABLE, RING } from './items.ts';
 import { type Track, wrapAngle } from './track.ts';
 import type { World } from './world.ts';
 
@@ -89,9 +89,12 @@ function items(k: Kart, world: World): void {
   if (k.itemWait-- > 0 || k.stop > 0) return;
   const straight = Math.abs(bend(world.track, k.track.s, 700)) < 0.5;
   if ((slot.item === 'turbo' || slot.item === 'turbo3' || slot.item === 'gold') && (!straight || k.boost > 0)) return;
+  if (slot.item === 'squid' && k.place === 1) return;
+  if (slot.item === 'boomerang' && !ahead(k, world, 420, 0.3) && world.random() < 0.99) return;
   if (slot.item === 'wave' && !world.threatened(k) && world.random() < 0.998) return;
   inp.item = true;
-  k.itemWait = HOLDABLE.has(slot.item) ? 90 + Math.floor(world.random() * 240) : 25;
+  // Com o anel armado, guarda as peças como escudo entre um uso e outro.
+  k.itemWait = slot.item !== 'turbo3' && (HOLDABLE.has(slot.item) || RING[slot.item]) ? 90 + Math.floor(world.random() * 240) : 25;
 }
 
 /** Há alguém na mira, até essa distância e esse ângulo? */

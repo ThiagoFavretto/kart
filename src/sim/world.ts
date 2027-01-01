@@ -1,17 +1,19 @@
 import * as C from './constants.ts';
 import { assistSteer, botSkill, driveBot } from './bot.ts';
-import { HOLDABLE, type Item, rollItem } from './items.ts';
+import { full, HOLDABLE, type Item, RING, rollItem, SAFE_FROM_GHOST, SHIELD } from './items.ts';
 import {
-  type Control, createKart, driveKart, type Emit, type EventType, giveBoost, hitKart, isInvincible, type Kart, rescue, statsOf, tickTimers,
+  type Control, createKart, driveKart, type Emit, type EventType, giveBoost, hitKart, isInvincible, type Kart, rescue, ringAngle, ringFront, shiftSlots, type Slot, statsOf, takeGift, tickTimers, wash,
 } from './kart.ts';
 import { type Projection, type Track, VERGE, wrapAngle } from './track.ts';
 
-export const THINGS = ['oil', 'disc', 'hunter', 'bomb', 'wasp', 'fire'] as const;
+export const THINGS = ['oil', 'disc', 'hunter', 'bomb', 'wasp', 'fire', 'boomerang'] as const;
 export type ThingKind = (typeof THINGS)[number];
 export interface Thing {
   id: number; kind: ThingKind; owner: number;
   x: number; y: number; z: number; dir: number; speed: number;
   track: Projection; age: number; bounces: number; target: number;
+  /** Bumerangue: lançamentos que ainda sobram. */
+  left: number;
 }
 export interface GameEvent { type: EventType; kart: number; value: number; x: number; y: number; z: number; item?: Item; hit?: C.HitKind }
 /** Algo que persegue um kart. `side` vai de -1 (esquerda da tela) a 1. */
@@ -90,6 +92,7 @@ export class World {
       this.collide();
       if (this.authority) {
         this.pickUp();
+        this.rings();
         this.stepThings();
         if (this.rareLock > 0) this.rareLock--;
       }
@@ -129,7 +132,7 @@ export class World {
       const a = ks[i]!, b = ks[j]!;
       if (!this.authority && a.control === 'remote' && b.control === 'remote') continue;
       const dx = b.x - a.x, dz = b.z - a.z, q = dx * dx + dz * dz;
-      if (q >= min * min || q === 0 || Math.abs(a.y - b.y) > 30 || a.respawn > 0 || b.respawn > 0) continue;
+      if (q >= min * min || q === 0 || Math.abs(a.y - b.y) > 30 || a.respawn > 0 || b.respawn > 0 || a.ghost > 0 || b.ghost > 0) continue;
       const dist = Math.sqrt(q), nx = dx / dist, nz = dz / dist, push = min - dist;
       const ma = mass(a), mb = mass(b), share = mb / (ma + mb);
       if (a.control !== 'remote') { a.x -= nx * push * share; a.z -= nz * push * share; }
@@ -168,10 +171,11 @@ export class World {
     if (free < 0 || k.rocket > 0) return;
     const lead = Math.max(...this.karts.filter((o) => o.finish === null).map((o) => o.prog), k.prog);
     const item = rollItem(
-      { distance: lead - k.prog, idle: k.speed < 1, other: k.slots[1 - free]?.item ?? null, rareLocked: this.rareLock > 0, plantOut: this.karts.some((o) => o.plant > 0 || o.slots.some((s) => s?.item === 'plant')) },
+      { distance: lead - k.prog, idle: k.speed < 1, other: k.slots[1 - free]?.item ?? null, rareLocked: this.rareLock > 0, plantOut: this.karts.some((o) => o.plant > 0 || o.slots.some((s) => s?.item === 'plant')),
+        ghostOut: this.karts.some((o) => o.ghost > 0 || o.slots.some((s) => s?.item === 'ghost')), bot: k.control === 'bot' },
       () => this.random(),
     );
-    k.slots[free] = { item, n: item === 'turbo3' ? 3 : 1, roll: C.ROLL_FRAMES };
+    k.slots[free] = { item, n: full(item), roll: C.ROLL_FRAMES };
   }
 
   private useItems(k: Kart): void {
@@ -186,20 +190,106 @@ export class World {
     if (!slot || slot.roll > 0) return;
     k.uses++;
     const { item } = slot;
-    if (HOLDABLE.has(item)) { k.held = item; this.shift(k); return; }
-    if (item === 'turbo3' && slot.n > 1) slot.n--;
-    else this.shift(k);
+    if (HOLDABLE.has(item)) { k.held = item; shiftSlots(k); return; }
+    if (RING[item]) { this.ring(k, slot); return; }
+    shiftSlots(k);
+    if (item === 'boomerang') { this.boomerang(k, slot.n >> 1); return; }
     if (item === 'gold') k.gold = C.GOLD_FRAMES;
     this.apply(k, item);
   }
 
-  private shift(k: Kart): void {
-    k.slots[0] = k.slots[1] ?? null;
-    k.slots[1] = null;
+  /** O primeiro toque põe as peças em volta do kart; os outros usam uma por vez. */
+  private ring(k: Kart, slot: Slot): void {
+    if (!slot.out) { slot.out = true; this.hitInfo.item = slot.item; this.emit('deploy', k); return; }
+    if (k.control !== 'remote' || !(slot.n & (1 << k.pick))) k.pick = ringFront(slot, this.t);
+    const item = RING[slot.item]![k.pick]!;
+    this.spend(k, slot, k.pick);
+    if (!HOLDABLE.has(item)) { this.apply(k, item); return; }
+    if (this.authority) this.spawn(k, item as ThingKind, k.input.back || item === 'oil');
+    this.hitInfo.item = item;
+    this.emit('throw', k);
+  }
+  private spend(k: Kart, slot: Slot, i: number): void {
+    slot.n &= ~(1 << i);
+    if (!slot.n && k.slots[0] === slot) shiftSlots(k);
+  }
+
+  private boomerang(k: Kart, left: number): void {
+    if (this.authority) this.spawn(k, 'boomerang', k.input.back).left = left;
+    this.hitInfo.item = 'boomerang';
+    this.emit('throw', k);
+  }
+
+  private receive(k: Kart, item: Item, n = full(item)): boolean {
+    const free = k.slots.indexOf(null);
+    if (free < 0) return false;
+    k.slots[free] = { item, n, roll: 0 };
+    return true;
+  }
+
+  /** F38: leva o item principal de alguém à frente, sorteado. Sem alvo, dá um turbo. */
+  private haunt(k: Kart): void {
+    k.ghost = C.GHOST_FRAMES;
+    if (!this.authority) return;
+    const prey = this.karts.filter((o) => o.place < k.place && o.finish === null && o.slots[0] && o.slots[0].roll <= 0 && !SAFE_FROM_GHOST.has(o.slots[0].item));
+    const from = prey[Math.floor(this.random() * prey.length)];
+    if (!from) { this.receive(k, 'turbo'); return; }
+    const { item } = from.slots[0]!;
+    shiftSlots(from);
+    this.receive(k, item);
+    this.hitInfo.item = item;
+    this.emit('steal', k, from.id);
+  }
+
+  /** F37: tinta em todos à frente. */
+  private ink(k: Kart): void {
+    for (const o of this.karts) {
+      if (o.place >= k.place || o.finish !== null || o.star > 0 || o.rocket > 0 || o.ghost > 0 || o.respawn > 0) continue;
+      o.ink = C.INK_FRAMES;
+      this.emit('ink', o);
+    }
+  }
+
+  /** Peças em volta de um kart atingem quem encosta nelas. */
+  private rings(): void {
+    for (const k of this.karts) {
+      const slot = k.slots[0];
+      if (!slot?.out || k.ghost > 0 || k.respawn > 0) continue;
+      const list = RING[slot.item]!;
+      for (let i = 0; i < list.length && k.slots[0] === slot; i++) {
+        if (!(slot.n & (1 << i))) continue;
+        const a = k.yaw + ringAngle(this.t, i, list.length), x = k.x + Math.sin(a) * C.RING.radius, z = k.z + Math.cos(a) * C.RING.radius;
+        const o = this.karts.find((q) => q !== k && !isInvincible(q) && Math.abs(q.y - k.y) < 30 && Math.hypot(q.x - x, q.z - z) < C.RING.touch);
+        if (!o) continue;
+        this.spend(k, slot, i);
+        const item = list[i]!;
+        if (item === 'bomb') this.explode({ owner: k.id, x, z, y: k.y });
+        else if (!HOLDABLE.has(item)) { takeGift(o, item); this.hitInfo.item = item; this.emit('gift', o); }
+        // F33: dois escudos se gastam juntos.
+        else if (!this.guard(o, x, z)) this.hit(o, item === 'oil' ? 'oil' : 'disc');
+      }
+    }
+  }
+
+  /** Uma peça do anel virada para esse ponto para o golpe? Gasta a peça. */
+  private guard(k: Kart, x: number, z: number): boolean {
+    const slot = k.slots[0];
+    if (!slot?.out) return false;
+    const list = RING[slot.item]!, from = Math.atan2(x - k.x, z - k.z) - k.yaw;
+    let best = -1, gap = C.RING.cover;
+    list.forEach((item, i) => {
+      const g = Math.abs(wrapAngle(ringAngle(this.t, i, list.length) - from));
+      if (slot.n & (1 << i) && SHIELD.has(item) && g < gap) { best = i; gap = g; }
+    });
+    if (best < 0) return false;
+    this.spend(k, slot, best);
+    this.emit('block', k);
+    return true;
   }
 
   private turbo(k: Kart, item: Item): void {
     giveBoost(k, C.ITEM_BOOST.frames, C.ITEM_BOOST.power, C.ITEM_BOOST.accel);
+    wash(k);
     this.hitInfo.item = item;
     this.emit('use', k);
   }
@@ -208,8 +298,10 @@ export class World {
     switch (item) {
       case 'turbo': case 'turbo3': case 'gold': this.turbo(k, item); return;
       case 'coin': if (this.authority) k.coins = Math.min(C.MAX_COINS, k.coins + 2); break;
-      case 'star': k.star = C.STAR_FRAMES; break;
-      case 'rocket': k.rocket = C.ROCKET_FRAMES; k.drift = k.stop = 0; break;
+      case 'star': k.star = C.STAR_FRAMES; k.ink = 0; break;
+      case 'squid': if (this.authority) this.ink(k); break;
+      case 'ghost': this.haunt(k); break;
+      case 'rocket': k.rocket = C.ROCKET_FRAMES; k.drift = k.stop = k.ink = 0; break;
       case 'fire': k.fire = C.FIRE_FRAMES; k.shots = C.FIRE_SHOTS; this.shoot(k); return;
       case 'plant': k.plant = C.PLANT.frames; k.bite = 0; break;
       case 'wave': if (this.authority) this.wave(k); break;
@@ -262,19 +354,19 @@ export class World {
     this.emit('throw', k);
   }
 
-  private spawn(k: Kart, kind: ThingKind, back: boolean): void {
+  private spawn(k: Kart, kind: ThingKind, back: boolean): Thing {
     const dir = back ? k.yaw + Math.PI : k.yaw;
     const reach = kind === 'bomb' && !back ? 260 : 48;
     const x = k.x + Math.sin(dir) * reach, z = k.z + Math.cos(dir) * reach;
     const target = kind === 'hunter' && !back ? (this.karts.find((o) => o.place === k.place - 1)?.id ?? -1) : -1;
-    this.add(kind, { x, z, i: k.track.i, dir, owner: k.id, target });
+    return this.add(kind, { x, z, i: k.track.i, dir, owner: k.id, target });
   }
   /** Põe um objeto na pista; `i` é o trecho onde procurar a altura do chão. */
   add(kind: ThingKind, at: { x: number; z: number; i: number; dir: number; owner: number; target: number }): Thing {
     const { x, z, dir, owner, target } = at;
     const track = this.track.project(x, z, at.i, { i: at.i, s: 0, d: 0, y: 0, w: 0, fall: false }, 10);
     const speed = kind === 'oil' || kind === 'bomb' ? 0 : C.SHOT[kind];
-    const e: Thing = { id: this.nextThing++, kind, owner, x, y: track.y, z, dir, speed, track, age: 0, bounces: 0, target };
+    const e: Thing = { id: this.nextThing++, kind, owner, x, y: track.y, z, dir, speed, track, age: 0, bounces: 0, target, left: 0 };
     this.things.push(e);
     if (this.things.length > 60) this.things.shift();
     return e;
@@ -326,6 +418,7 @@ export class World {
     const { track } = this;
     e.age++;
     if (e.kind === 'wasp') return this.stepWasp(e);
+    if (e.kind === 'boomerang') return this.stepBoomerang(e);
     if (e.speed > 0) {
       if (e.target >= 0) this.home(e);
       e.x += Math.sin(e.dir) * e.speed;
@@ -345,8 +438,9 @@ export class World {
     if (e.kind === 'bomb' && e.age > 150) { this.explode(e); return false; }
 
     for (const k of this.karts) {
-      if (e.owner === k.id && e.age < 30) continue;
+      if ((e.owner === k.id && e.age < 30) || k.ghost > 0) continue;
       const dx = k.x - e.x, dz = k.z - e.z;
+      if (k.slots[0]?.out && e.kind !== 'bomb' && Math.hypot(dx, dz) < (e.speed ? C.RING.reach : 40) && Math.abs(k.y - e.y) < 30 && this.guard(k, e.x, e.z)) return false;
       if (dx * dx + dz * dz > THING_RADIUS ** 2 || Math.abs(k.y - e.y) > 30 || k.respawn > 0) continue;
       if (e.kind === 'bomb') { this.explode(e); return false; }
       // Item segurado atrás bloqueia o que vem por trás (F6).
@@ -361,6 +455,32 @@ export class World {
       if (other) { other.age = -Infinity; if (other.kind === 'bomb') this.explode(other); return false; }
     }
     return e.age > -Infinity;
+  }
+
+  /** F39: vai, volta para a mão do dono e acerta nos dois sentidos. `bounces` vira 1 na volta. */
+  private stepBoomerang(e: Thing): boolean {
+    const o = this.karts[e.owner]!;
+    if (e.age > C.BOOMERANG.out) e.bounces = 1;
+    if (e.bounces) {
+      const gap = Math.hypot(o.x - e.x, o.z - e.z);
+      e.speed = Math.max(C.SHOT.boomerang - 2, Math.abs(o.speed) + C.BOOMERANG.extra);
+      e.dir = Math.atan2(o.x - e.x, o.z - e.z);
+      if (gap < e.speed + 15) { if (e.left && o.finish === null) this.receive(o, 'boomerang', e.left); return false; }
+      if (e.age > C.BOOMERANG.life) return false;
+    }
+    e.x += Math.sin(e.dir) * e.speed;
+    e.z += Math.cos(e.dir) * e.speed;
+    this.track.project(e.x, e.z, e.track.i, e.track);
+    // No muro, dá meia-volta.
+    if (!e.track.fall && Math.abs(e.track.d) > e.track.w / 2 + VERGE) e.bounces = 1;
+    e.y = e.track.y;
+    for (const k of this.karts) {
+      if (k === o || k.ghost > 0 || k.respawn > 0 || Math.hypot(k.x - e.x, k.z - e.z) > C.RING.reach || Math.abs(k.y - e.y) > 30) continue;
+      if (this.guard(k, e.x, e.z)) { e.bounces = 1; continue; }
+      if (Math.hypot(k.x - e.x, k.z - e.z) < THING_RADIUS) this.hit(k, 'disc');
+    }
+    for (const q of this.things) if (q.speed < 20 && q.kind !== 'bomb' && q.kind !== 'boomerang' && Math.hypot(q.x - e.x, q.z - e.z) < 26) q.age = -Infinity;
+    return true;
   }
 
   private home(e: Thing): void {
@@ -392,8 +512,8 @@ export class World {
     return false;
   }
 
-  private explode(e: Thing): void {
-    this.events.push({ type: 'explode', kart: e.owner, value: 0, x: e.x, y: e.track.y, z: e.z });
+  private explode(e: { owner: number; x: number; y: number; z: number }): void {
+    this.events.push({ type: 'explode', kart: e.owner, value: 0, x: e.x, y: e.y, z: e.z });
     for (const k of this.karts) if (Math.hypot(k.x - e.x, k.z - e.z) < BLAST) this.hit(k, 'blast');
   }
 

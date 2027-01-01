@@ -4,7 +4,7 @@ import { type ThingKind, THINGS, type GameEvent, type World } from '../sim/world
 import { wrapAngle } from '../sim/track.ts';
 
 /** Aumente ao mudar qualquer mensagem. */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 export const SNAPSHOT_EVERY = 3;
 export const NAME_MAX = 14;
 
@@ -24,14 +24,14 @@ export type ServerMessage =
 
 export interface KartState {
   x: number; y: number; z: number; yaw: number; speed: number;
-  drift: number; stage: number; boost: boolean; star: boolean; rocket: boolean; shrink: boolean; stop: boolean; item: boolean; back: boolean; respawn: boolean; plant: boolean; fire: boolean;
+  drift: number; stage: number; boost: boolean; star: boolean; rocket: boolean; shrink: boolean; stop: boolean; item: boolean; back: boolean; respawn: boolean; plant: boolean; fire: boolean; ghost: boolean; ink: boolean; pick: number;
 }
 export interface SnapKart extends KartState { coins: number; slots: (Slot | null)[]; held: Item | null; place: number; uses: number; prog: number; finish: number | null }
 export interface SnapThing { id: number; kind: ThingKind; x: number; y: number; z: number; dir: number; target: number }
 export interface Snapshot { t: number; karts: SnapKart[]; things: SnapThing[]; boxes: boolean[]; coins: boolean[] }
 
-const STATE_BYTES = 18;
-const KART_BYTES = STATE_BYTES + 14;
+const STATE_BYTES = 17;
+const KART_BYTES = STATE_BYTES + 15;
 const THING_BYTES = 16;
 const angle = (a: number) => Math.round((wrapAngle(a) / Math.PI) * 32767);
 
@@ -40,14 +40,15 @@ function writeState(v: DataView, o: number, k: Kart, item: boolean): void {
   v.setInt16(o + 8, clamp16(k.y * 20));
   v.setInt16(o + 10, angle(k.yaw));
   v.setInt16(o + 12, clamp16(k.speed * 1000));
-  v.setUint8(o + 14, (k.drift + 1) | (turboStage(k) << 2) | (k.plant > 0 ? 16 : 0) | (k.fire > 0 ? 32 : 0));
+  v.setUint8(o + 14, (k.drift + 1) | (turboStage(k) << 2) | (k.plant > 0 ? 16 : 0) | (k.fire > 0 ? 32 : 0) | (k.ghost > 0 ? 64 : 0) | (k.ink > 0 ? 128 : 0));
+  v.setUint8(o + 16, k.pick < 0 ? 255 : k.pick);
   v.setUint8(o + 15, bits(k.boost > 0, k.star > 0, k.rocket > 0, k.shrink > 0, k.stop > 0, item, k.input.back, k.respawn > 0));
 }
 function readState(v: DataView, o: number): KartState {
   const d = v.getUint8(o + 14), f = v.getUint8(o + 15);
   return {
     x: v.getFloat32(o), z: v.getFloat32(o + 4), y: v.getInt16(o + 8) / 20, yaw: (v.getInt16(o + 10) / 32767) * Math.PI, speed: v.getInt16(o + 12) / 1000,
-    drift: (d & 3) - 1, stage: (d >> 2) & 3, plant: !!(d & 16), fire: !!(d & 32),
+    drift: (d & 3) - 1, stage: (d >> 2) & 3, plant: !!(d & 16), fire: !!(d & 32), ghost: !!(d & 64), ink: !!(d & 128), pick: Math.min(8, v.getUint8(o + 16)),
     boost: !!(f & 1), star: !!(f & 2), rocket: !!(f & 4), shrink: !!(f & 8), stop: !!(f & 16), item: !!(f & 32), back: !!(f & 64), respawn: !!(f & 128),
   };
 }
@@ -73,10 +74,10 @@ export function encodeSnapshot(w: World): ArrayBuffer {
   let o = 8;
   for (const k of w.karts) {
     writeState(v, o, k, k.input.item);
-    let p = o + STATE_BYTES - 2;
+    let p = o + STATE_BYTES;
     v.setUint8(p++, k.coins | (k.place << 4));
     v.setUint8(p++, k.uses & 255);
-    for (const s of k.slots) { v.setUint8(p++, s ? ITEMS.indexOf(s.item) + 1 : 0); v.setUint8(p++, s ? s.n : 0); v.setUint8(p++, s ? s.roll : 0); }
+    for (const s of k.slots) { v.setUint8(p++, s ? (ITEMS.indexOf(s.item) + 1) | (s.out ? 128 : 0) : 0); v.setUint8(p++, s ? s.n : 0); v.setUint8(p++, s ? s.roll : 0); }
     v.setUint8(p++, k.held ? ITEMS.indexOf(k.held) + 1 : 0);
     v.setFloat32(p, k.prog);
     v.setInt16(p + 4, k.finish === null ? -1 : Math.min(32767, k.finish));
@@ -99,11 +100,11 @@ export function decodeSnapshot(b: ArrayBuffer): Snapshot {
   const karts: SnapKart[] = [], things: SnapThing[] = [];
   let o = 8;
   for (let i = 0; i < nk; i++, o += KART_BYTES) {
-    let p = o + STATE_BYTES - 2;
+    let p = o + STATE_BYTES;
     const cp = v.getUint8(p++), uses = v.getUint8(p++);
     const slots = [0, 1].map(() => {
-      const item = ITEMS[v.getUint8(p++) - 1], n = v.getUint8(p++), roll = v.getUint8(p++);
-      return item ? { item, n, roll } : null;
+      const code = v.getUint8(p++), item = ITEMS[(code & 127) - 1], n = v.getUint8(p++), roll = v.getUint8(p++);
+      return item ? { item, n, roll, ...(code & 128 ? { out: true } : {}) } : null;
     });
     const held = ITEMS[v.getUint8(p++) - 1] ?? null;
     const fin = v.getInt16(p + 4);

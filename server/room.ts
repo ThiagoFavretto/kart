@@ -11,7 +11,7 @@ export interface Player {
 }
 interface Seat { player: Player; kart: Kart; itemQueue: boolean[] }
 
-const SHARED: ReadonlySet<EventType> = new Set(['hit', 'block', 'coin', 'box', 'use', 'throw', 'explode', 'bite', 'finish', 'boost', 'trick', 'fall']);
+const SHARED: ReadonlySet<EventType> = new Set(['hit', 'block', 'coin', 'box', 'use', 'throw', 'explode', 'bite', 'finish', 'boost', 'trick', 'fall', 'deploy', 'ink', 'steal', 'gift']);
 const track = new Track(SUNFLOWER);
 /** Maior salto aceito entre dois estados; cobre a volta à pista depois de cair. */
 const MAX_JUMP = 1500;
@@ -74,6 +74,7 @@ export class Room {
     const k = seat.kart;
     if (seat.itemQueue.length < 8) seat.itemQueue.push(s.item);
     k.input.back = s.back;
+    k.pick = s.pick;
     if (Math.hypot(s.x - k.x, s.z - k.z) > MAX_JUMP) return;
     const before = k.track.s;
     Object.assign(k, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, dir: s.yaw, speed: s.speed, drift: s.drift });

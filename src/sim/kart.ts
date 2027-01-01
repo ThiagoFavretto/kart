@@ -1,5 +1,5 @@
 import * as C from './constants.ts';
-import type { Item } from './items.ts';
+import { type Item, RING } from './items.ts';
 import { type Projection, type Track, VERGE, wrapAngle } from './track.ts';
 
 export interface Input {
@@ -13,7 +13,8 @@ export interface Input {
 }
 export const idleInput = (): Input => ({ steer: 0, gas: false, brake: false, drift: false, item: false, back: false });
 
-export interface Slot { item: Item; n: number; roll: number }
+/** `n` tem um bit por uso restante; `out`: as peças já giram em volta do kart. */
+export interface Slot { item: Item; n: number; roll: number; out?: boolean }
 
 /** human: dirigido aqui; remote: posição vem da rede; bot: dirigido pelo computador. */
 export type Control = 'human' | 'remote' | 'bot';
@@ -41,7 +42,9 @@ export interface Kart {
   coins: number;
   slots: (Slot | null)[];
   held: Item | null; itemHeld: boolean; uses: number;
-  stop: number; safe: number; star: number; rocket: number; shrink: number; gold: number; fire: number; shots: number; plant: number; bite: number; stall: number; respawn: number;
+  stop: number; safe: number; star: number; rocket: number; shrink: number; gold: number; fire: number; shots: number; plant: number; bite: number; ghost: number; ink: number; stall: number; respawn: number;
+  /** Peça do anel que estava à frente no último toque; na corrida online, quem escolhe é o navegador do jogador. */
+  pick: number;
   gasSince: number | null;
   place: number;
   finish: number | null;
@@ -52,7 +55,7 @@ export interface Kart {
 export type Emit = (type: EventType, kart: Kart, value?: number) => void;
 export type EventType =
   | 'hop' | 'drift' | 'charge' | 'boost' | 'trick' | 'pad' | 'land' | 'bump' | 'fall' | 'respawn' | 'stall'
-  | 'hit' | 'block' | 'coin' | 'box' | 'use' | 'throw' | 'explode' | 'bite' | 'lap' | 'finish' | 'draft' | 'go';
+  | 'hit' | 'block' | 'coin' | 'box' | 'use' | 'throw' | 'explode' | 'bite' | 'lap' | 'finish' | 'draft' | 'go' | 'deploy' | 'ink' | 'steal' | 'gift';
 
 export const statsOf = (k: Kart) => C.DRIVERS[k.driver]!.stats;
 export const turboStage = (k: Kart): 0 | 1 | 2 | 3 => {
@@ -60,7 +63,7 @@ export const turboStage = (k: Kart): 0 | 1 | 2 | 3 => {
   if (k.charge >= C.turboThreshold(lv, 3) && !k.assist) return 3;
   return k.charge >= C.turboThreshold(lv, 2) ? 2 : k.charge >= C.turboThreshold(lv, 1) ? 1 : 0;
 };
-export const isInvincible = (k: Kart) => k.star > 0 || k.rocket > 0 || k.safe > 0 || k.respawn > 0;
+export const isInvincible = (k: Kart) => k.star > 0 || k.rocket > 0 || k.safe > 0 || k.respawn > 0 || k.ghost > 0;
 
 export function createKart(id: number, name: string, driver: number, control: Control, track: Track): Kart {
   // Grade de duas colunas atrás da linha.
@@ -73,7 +76,7 @@ export function createKart(id: number, name: string, driver: number, control: Co
     track: { i: p.i, s: track.wrap(-back), d, y: p.y, w: 300, fall: false }, prog: -back,
     drift: 0, charge: 0, driftHeld: false, driftWanted: false, boost: 0, boostPower: 1, boostAccel: 0, trick: false, launched: false,
     draft: 0, offroad: false, coins: 0, slots: [null, null], held: null, itemHeld: false, uses: 0,
-    stop: 0, safe: 0, star: 0, rocket: 0, shrink: 0, gold: 0, fire: 0, shots: 0, plant: 0, bite: 0, stall: 0, respawn: 0, gasSince: null,
+    stop: 0, safe: 0, star: 0, rocket: 0, shrink: 0, gold: 0, fire: 0, shots: 0, plant: 0, bite: 0, ghost: 0, ink: 0, pick: -1, stall: 0, respawn: 0, gasSince: null,
     place: id + 1, finish: null, skill: 1, lane: 0, itemWait: 0, stuck: 0,
   };
 }
@@ -90,12 +93,37 @@ export function hitKart(k: Kart, kind: C.HitKind): void {
   k.coins = Math.max(0, k.coins - C.COINS_LOST);
   k.drift = k.charge = k.boost = k.gold = 0;
   k.held = null;
+  // F33: quem é atingido perde o que estava em volta.
+  if (k.slots[0]?.out) shiftSlots(k);
   if (kind === 'storm') { k.shrink = C.SHRINK_FRAMES; k.slots = [null, null]; }
+}
+
+export function shiftSlots(k: Kart): void {
+  k.slots[0] = k.slots[1] ?? null;
+  k.slots[1] = null;
+}
+/** Ângulo da peça em relação à frente do kart. Só depende do tempo, para ser igual em todos os navegadores. */
+export const ringAngle = (t: number, i: number, of: number) => wrapAngle(t * C.RING.spin + (i * 2 * Math.PI) / of);
+/** Peça restante mais à frente. */
+export function ringFront(slot: Slot, t: number): number {
+  const of = RING[slot.item]!.length;
+  let best = -1;
+  for (let i = 0; i < of; i++) if (slot.n & (1 << i) && (best < 0 || Math.abs(ringAngle(t, i, of)) < Math.abs(ringAngle(t, best, of)))) best = i;
+  return best;
+}
+/** Um impulso de item ou de placa limpa a tinta (F37). */
+export const wash = (k: Kart) => { k.ink = Math.min(k.ink, 15); };
+/** Efeito de encostar no anel de outro kart (F35, F40). */
+export function takeGift(k: Kart, item: Item): void {
+  if (item === 'turbo') { giveBoost(k, C.ITEM_BOOST.frames, C.ITEM_BOOST.power, C.ITEM_BOOST.accel); wash(k); }
+  else if (item === 'coin') k.coins = Math.min(C.MAX_COINS, k.coins + 2);
+  else if (item === 'star') k.star = C.STAR_FRAMES;
+  else if (item === 'squid') k.ink = C.INK_FRAMES;
 }
 
 /** Contadores que valem também para karts remotos. */
 export function tickTimers(k: Kart): void {
-  for (const t of ['stop', 'safe', 'star', 'rocket', 'shrink', 'gold', 'fire', 'plant', 'stall', 'boost'] as const) if (k[t] > 0) k[t]--;
+  for (const t of ['stop', 'safe', 'star', 'rocket', 'shrink', 'gold', 'fire', 'plant', 'stall', 'boost', 'ghost', 'ink'] as const) if (k[t] > 0) k[t]--;
   if (k.respawn > 0) k.respawn--;
   for (const s of k.slots) if (s && s.roll > 0) s.roll--;
 }
@@ -122,7 +150,7 @@ export function driveKart(k: Kart, track: Track, t: number, emit: Emit): void {
   }
 
   // Aderência: a direção do movimento persegue a do kart.
-  const grip = k.drift ? C.GRIP_DRIFT : C.GRIP_ROAD;
+  const grip = k.ink > 0 ? C.GRIP_INK : k.drift ? C.GRIP_DRIFT : C.GRIP_ROAD;
   if (k.grounded) k.dir = wrapAngle(k.dir + wrapAngle(k.yaw - k.dir) * (1 - grip));
   move(k, track, emit);
   collectPads(k, track, emit);
@@ -258,7 +286,7 @@ function move(k: Kart, track: Track, emit: Emit): void {
       k.vy = 0;
     }
   }
-  k.offroad = k.grounded && Math.abs(k.track.d) > half && k.star <= 0 && k.rocket <= 0;
+  k.offroad = k.grounded && Math.abs(k.track.d) > half && k.star <= 0 && k.rocket <= 0 && k.ghost <= 0;
   if (k.y < k.track.y - 160) { emit('fall', k); rescue(k, track); }
 }
 
@@ -299,6 +327,7 @@ function collectPads(k: Kart, track: Track, emit: Emit): void {
     const a = track.delta(p.s, k.track.s);
     if (a < 0 || a > p.len || Math.abs(k.track.d - p.d) > p.w / 2) continue;
     if (k.boost < C.PAD_BOOST.frames - 15) emit('pad', k);
+    wash(k);
     giveBoost(k, C.PAD_BOOST.frames, C.PAD_BOOST.power, C.PAD_BOOST.accel);
   }
 }

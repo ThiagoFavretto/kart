@@ -1,4 +1,4 @@
-import { caixa, cap, cil, corta, elips, esfera, espelha, type F, faixa, gira, infla, inter, mistura, type Modelo, move, peca, type Peca, plano, roda, toro, tubo, une, type V } from '../sdf.ts';
+import { caixa, cap, cil, corta, elips, escala, esfera, espelha, type F, faixa, gira, infla, inter, mistura, type Modelo, move, peca, type Peca, plano, roda, toro, tubo, une, type V } from '../sdf.ts';
 
 const CREME = 0xfff1cf, OURO = { rug: 0.22, met: 0.85 };
 const placasHex = (base: F, c: V, R: V, r0: number, r1: number, ang: number): F => {
@@ -64,6 +64,48 @@ const estrela4 = (c: V, R: number, r: number, t: number): F => (x, y, z) => {
   const d = ((u - R) * r - v * ex) / l, w = Math.abs(z - c[2]) - t * (1 + Math.min(0, d) * -3);
   return Math.max(d, w) * 0.8;
 };
+/** Lula própria: manto pontudo de duas cores, olhos grandes e seis tentáculos enrolados. */
+function lula(): Peca[] {
+  const manto = une(0.1, elips([0, 0.98, -0.02], [0.33, 0.44, 0.3]), cap([0, 1.3, -0.02], [0, 1.55, -0.04], 0.12, 0.03));
+  const face = une(0.06, elips([0, 0.58, 0.02], [0.31, 0.23, 0.28]), manto);
+  return [
+    peca((_x, y) => mistura(0xff9ec9, 0x8a3ffc, (y - 0.45) * 1.7), face, { rug: 0.2, h: 0.02 }),
+    peca(0x8a3ffc, espelha(gira(elips([0.34, 1.2, -0.04], [0.24, 0.13, 0.045]), [0, 0, 0.5], [0.2, 1.2, 0])), { rug: 0.25, h: 0.016 }),
+    peca(0xffd23f, une(0, ...([[0.14, 1.12, 0.24, 0.05], [-0.1, 1.2, 0.2, 0.04], [-0.17, 1.0, 0.24, 0.045], [0.05, 0.97, 0.285, 0.035]] as const).map(([x, y, z, r]) => inter(0.006, infla(manto, 0.01), esfera([x, y, z], r)))), { rug: 0.3, h: 0.011 }),
+    peca((_x, y) => mistura(0xff5fa2, 0xff9ec9, y * 2), une(0.03, ...[0, 1, 2, 3, 4, 5].map((i) => { const a = (i + 0.5) * Math.PI / 3, s = Math.sin(a), c = Math.cos(a); return tubo([[s * 0.15, 0.46, c * 0.15], [s * 0.24, 0.24, c * 0.24], [s * 0.22, 0.07, c * 0.22], [s * 0.36, 0.0, c * 0.36], [s * 0.42, 0.11, c * 0.42]], [0.1, 0.08, 0.065, 0.05, 0.03]); })), { rug: 0.25, h: 0.016 }),
+    peca(0xffffff, espelha(elips([0.14, 0.64, 0.24], [0.115, 0.135, 0.08])), { rug: 0.08, h: 0.012 }),
+    peca(0x1b1030, espelha(elips([0.125, 0.63, 0.3], [0.055, 0.075, 0.035])), { rug: 0.08, h: 0.01 }),
+    peca(0x5b1fb0, espelha(cap([0.05, 0.77, 0.3], [0.24, 0.83, 0.22], 0.026)), { h: 0.012 }),
+    peca(0x1b1030, cap([-0.035, 0.475, 0.285], [0.035, 0.475, 0.285], 0.04), { rug: 0.1, h: 0.01 }),
+  ];
+}
+/** Fantasma próprio: lençol de barra ondulada com máscara de ladrão e um saco nas costas. */
+function fantasma(): Peca[] {
+  const pano = corta(0.07, une(0.12, elips([0, 0.9, 0], [0.38, 0.4, 0.36]), cap([0, 0.8, 0], [0, 0.35, -0.04], 0.34, 0.42)), roda(7, 'y', esfera([0, 0.07, 0.42], 0.15)), plano([0, 1, 0], 0.03));
+  return [
+    peca((_x, y) => mistura(0x86e6d8, 0xf2fffb, (y - 0.1) * 1.3), pano, { rug: 0.35, luz: 0.22, h: 0.02 }),
+    peca(0xeafffa, espelha(tubo([[0.34, 0.66, 0.08], [0.5, 0.62, 0.22], [0.5, 0.74, 0.4]], [0.1, 0.095, 0.085])), { rug: 0.35, luz: 0.22, h: 0.016 }),
+    faixa(0x2a2350, pano, (x, y, z) => Math.max(Math.abs(y - 0.96 - Math.abs(x) * 0.12) - 0.105, -z - 0.05), { rug: 0.5, h: 0.014 }, 0.02),
+    peca(0x2a2350, espelha(tubo([[0.02, 0.98, -0.36], [0.16, 1.02, -0.5], [0.24, 0.9, -0.56]], [0.05, 0.05, 0.015])), { rug: 0.5, h: 0.013 }),
+    peca(0xfff6a8, espelha(elips([0.14, 0.97, 0.335], [0.08, 0.07, 0.05])), { rug: 0.1, luz: 0.7, h: 0.011 }),
+    peca(0x1b1030, espelha(elips([0.125, 0.965, 0.38], [0.032, 0.045, 0.02])), { rug: 0.1, h: 0.009 }),
+    peca(0x2a2350, tubo([[-0.13, 0.76, 0.335], [0, 0.7, 0.37], [0.15, 0.78, 0.33]], [0.014, 0.028, 0.014]), { h: 0.01 }),
+    peca((_x, y) => mistura(0xb0713a, 0xe0a860, (y - 0.3) * 2), une(0.05, elips([-0.14, 0.52, -0.5], [0.25, 0.27, 0.22]), cap([-0.14, 0.76, -0.46], [-0.14, 0.84, -0.44], 0.07, 0.11)), { rug: 0.85, h: 0.018 }),
+    peca(0xe5262b, toro([-0.14, 0.78, -0.455], 'y', 0.08, 0.024), { rug: 0.5, h: 0.011 }),
+  ];
+}
+function bumerangue(): Peca[] {
+  const braco = move(escala(tubo([[-0.66, 0, -0.34], [-0.34, 0, 0.12], [0, 0, 0.34], [0.34, 0, 0.12], [0.66, 0, -0.34]], [0.1, 0.15, 0.17, 0.15, 0.1]), [1, 0.5, 1]), [0, 0.45, 0]);
+  return [
+    peca((x) => mistura(0xff9d2e, 0xffc864, Math.abs(x) * 1.4), braco, { rug: 0.3, h: 0.018 }),
+    faixa(0x2a62d8, braco, (x) => Math.abs(Math.abs(x) - 0.27) - 0.05, { rug: 0.3, h: 0.014 }, 0.012),
+    faixa(0xfff6dd, braco, (x) => Math.abs(Math.abs(x) - 0.39) - 0.035, { rug: 0.3, h: 0.014 }, 0.012),
+    faixa(0xe5262b, braco, (x) => 0.53 - Math.abs(x), { rug: 0.3, h: 0.014 }, 0.012),
+    peca(0xfff6dd, move(escala(estrelaY, [1, 1, 1]), [0, 0.515, 0.27]), { rug: 0.25, luz: 0.15, h: 0.012 }),
+  ];
+}
+/** Estrela de quatro pontas deitada. */
+const estrelaY: F = (x, y, z) => estrela4([0, 0, 0], 0.15, 0.05, 0.03)(x, z, y);
 export const itens = (): Record<string, Modelo> => {
   const abd = une(0.06, elips([0, 0.55, 0.28], [0.3, 0.3, 0.28]), elips([0, 0.5, -0.15], [0.36, 0.35, 0.4]), elips([0, 0.44, -0.52], [0.22, 0.22, 0.26]));
   const cabV = elips([0, 0.62, 0.62], [0.28, 0.26, 0.24]);
@@ -102,7 +144,7 @@ export const itens = (): Record<string, Modelo> => {
       peca((x, y, z) => mistura(0xffe45c, 0xff9a12, Math.hypot(x, y - 0.5, z) * 2.2 - 0.1), esfera([0, 0.5, 0.05], 0.3), { luz: 1, h: 0.022 }),
       peca((_x, _y, z) => mistura(0xff8f12, 0xe82a04, (0.1 - z) * 1.3), une(0.08, toro([0, 0.5, -0.03], 'z', 0.27, 0.075), ...[0, 1, 2, 3, 4, 5].map((i) => { const a = (i * Math.PI) / 3, s = Math.sin(a), c = Math.cos(a), l = i % 2 ? 0.75 : 1.02; return tubo([[s * 0.26, 0.5 + c * 0.26, -0.03], [s * 0.27, 0.5 + c * 0.27, -0.35], [s * 0.1, 0.5 + c * 0.1, -l]], [0.12, 0.1, 0.006]); })), { luz: 0.85, h: 0.02 }),
     ] },
-    i_planta: planta(),
+    i_planta: planta(), i_lula: { tudo: lula() }, i_fantasma: { tudo: fantasma() }, i_bumerangue: { tudo: bumerangue() },
     i_turbo: { tudo: garrafa(0x1fa3ff, 0xeaf6ff, 0xffc61a) }, i_ouro: { tudo: garrafa(0xffb400, 0xfff1b0, 0xe5262b, 0.6) },
     i_prisma: { tudo: [peca((x, y, z) => mistura(mistura(0xff5fa2, 0x52e0ff, 0.5 + 0.5 * Math.sin(x * 5 + z * 3)), 0xfff07a, 0.5 + 0.5 * Math.sin(y * 6 + x * 2)), inter(0.012, ...[0, 1, 2, 3, 4, 5].flatMap((i): F[] => { const a = (i * Math.PI) / 3, c = Math.cos(a), n = Math.sin(a); return [plano([c, 0.62, n], 0.82), plano([c, -0.5, n], 0.02)]; }), plano([0, 1, 0], 1.12)), { rug: 0.06, luz: 0.3, h: 0.022, erro: 0.001 })] },
     i_apagao: { tudo: [

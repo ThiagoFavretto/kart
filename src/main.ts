@@ -262,7 +262,7 @@ function step(): void {
   net?.after();
   for (const e of world.events) {
     view.event(e);
-    if (!demo) { sound.event(e, me); announce(e.type, e.kart === me.id, e.value, e.item); }
+    if (!demo) { sound.event(e, me); announce(e.type, e.kart === me.id, e.value, e.item, e.kart); }
   }
   world.events.length = 0;
   if (demo) { if (world.ended) attract(); return; }
@@ -294,11 +294,18 @@ function step(): void {
   }
 }
 
-function announce(type: string, mine: boolean, value: number, item?: keyof typeof ITEM_LABEL): void {
+function announce(type: string, mine: boolean, value: number, item?: keyof typeof ITEM_LABEL, by = -1): void {
+  const thief = race.world.karts[by]?.name;
+  if (type === 'steal' && item) {
+    if (mine) hud.note(`Você pegou ${ITEM_LABEL[item]} de ${race.world.karts[value]?.name ?? 'alguém'}`);
+    else if (value === race.me.id) hud.note(`${thief} roubou seu item: ${ITEM_LABEL[item]}`);
+    return;
+  }
   if (!mine) { if (type === 'use' && (item === 'wasp' || item === 'storm')) hud.note(`${ITEM_LABEL[item]} à solta!`); return; }
   if (type === 'finish') hud.big(`${race.me.place}º lugar`, 140);
   else if (type === 'stall') hud.note('Acelerou cedo demais');
   else if (type === 'boost' && value === 3) hud.note('Turbo máximo!', 50);
+  else if (type === 'ink') hud.note('Tinta! Use um turbo para limpar', 110);
   else if (type === 'block') hud.note('Bloqueou!', 50);
   else if (type === 'trick') hud.note('Manobra!', 40);
 }

@@ -47,7 +47,11 @@ export const DRAFT = { near: 45, far: 170, width: 26, charge: 70, frames: 50, po
  * Projéteis, em unidades por quadro. Nenhuma fonte publica estes valores; a faixa vem de F27 e F28: em 200cc, cerca de
  * 1,5 vez o 150cc (uns 12), só se escapa do casco travado no alvo com impulso. Logo, travado passa de 12 e livre é mais rápido.
  */
-export const SHOT = { disc: 15, hunter: 15, hunterLocked: 13, wasp: 24, waspLocked: 15, fire: 14.5, lock: 420 };
+export const SHOT = { disc: 15, hunter: 15, hunterLocked: 13, wasp: 24, waspLocked: 15, fire: 14.5, lock: 420, boomerang: 16 };
+/** Bumerangue: quadros de ida e folga sobre a velocidade do dono na volta. Decisão nossa. */
+export const BOOMERANG = { out: 42, extra: 7, life: 420 };
+/** Itens em volta do kart: raio, giro por quadro, ângulo que cada peça cobre e distância de toque. Decisão nossa. */
+export const RING = { radius: 42, spin: 0.062, cover: 1.06, reach: 56, touch: 30 };
 export const FIRE_FRAMES = 10 * FPS; // F25, valor do Mario Kart 7
 export const FIRE_SHOTS = 10; // F25, valor do Mario Kart 7
 /** F26: morde sozinha de tempos em tempos, mais rápido com o botão, e cada mordida gasta o tempo dela. Quadros e alcance: decisão nossa. */
@@ -67,6 +71,10 @@ export const STAR_FRAMES = 452; // F10: 7,54 s
 export const STAR_POWER = 1.1; // decisão nossa
 export const ROCKET_FRAMES = 260; // decisão nossa
 export const ROCKET_SPEED = 13; // decisão nossa
+export const INK_FRAMES = 7 * FPS; // decisão nossa
+/** F37: com tinta a direção escorrega. Aderência: decisão nossa. */
+export const GRIP_INK = 0.93;
+export const GHOST_FRAMES = 5 * FPS; // F38, valor do Super Circuit
 export const SHRINK_FRAMES = 300; // decisão nossa
 export const ROLL_FRAMES = 150; // decisão nossa
 export const FINISH_WAIT = 30 * FPS; // F5

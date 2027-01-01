@@ -100,6 +100,7 @@ export class Sound {
       return;
     }
     if (e.type === 'use' && e.item === 'storm') { this.dip(0.4); this.hiss(1, 1200, 0.22, 200); this.tone(520, 0.8, 'triangle', 0.2, 70); return; }
+    if (e.type === 'steal' && (mine || e.value === me.id)) { for (let i = 0; i < 3; i++) this.tone(300 + i * 90, 0.35, 'sine', 0.2, 520 - i * 60, i * 0.16); return; }
     if (!mine) return;
     switch (e.type) {
       case 'hop': this.tone(300, 0.1, 'triangle', 0.2, 520); break;
@@ -116,6 +117,9 @@ export class Sound {
         break;
       }
       case 'box': [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.11, 'triangle', 0.13, 0, i * 0.05)); this.hiss(0.15, 2600, 0.07); break;
+      case 'deploy': [0, 1, 2].forEach((i) => this.hiss(0.14, 700 + i * 300, 0.22, 1500, i * 0.07)); break;
+      case 'ink': this.hiss(0.5, 900, 0.5, 160, 0.5); this.tone(240, 0.35, 'sine', 0.35, 70, 0.5); break;
+      case 'gift': this.chord(784, 0.2, 0.16); break;
       case 'bite': this.tone(260, 0.1, 'triangle', 0.36, 620); this.tone(95, 0.1, 'sine', 0.4, 55, 0.12); this.hiss(0.05, 900, 0.14, 0, 0.12); break;
       case 'use': case 'throw':
         if (e.item === 'star') for (let i = 0; i < 6; i++) this.tone(523 * 2 ** ([0, 4, 7, 12, 16, 19][i]! / 12), 0.16, 'triangle', 0.13, 0, i * 0.07);

@@ -186,9 +186,20 @@ async function testes(browser) {
   await until(page, () => window.__log.includes('use:turbo'));
   await until(page, () => window.__kart.race.me.slots[0]?.item === 'turbo', null, 4000);
   // Receber: o aviso aparece e o golpe chega.
+  await page.locator('#test-in button').nth(0).click();
+  await page.waitForTimeout(900);
+  await shot(page, 'tinta');
+  assert.ok(await page.isVisible('#ink'), 'tinta na tela');
+  await page.keyboard.press('KeyE');
+  await until(page, () => document.getElementById('ink').hidden, null, 3000);
   for (const kind of ['hunter', 'wasp']) {
-    await page.evaluate(() => { window.__log.length = 0; Object.assign(window.__kart.race.me, { star: 0, safe: 0 }); });
-    await page.locator('#test-in button').nth(kind === 'wasp' ? 1 : 0).click();
+    await page.evaluate(() => {
+      const { me: k, world: w } = window.__kart.race, p = w.track.place(0.03 * w.track.length, 0);
+      window.__log.length = 0;
+      Object.assign(k, { x: p.x, y: p.y, z: p.z, yaw: p.heading, dir: p.heading, speed: 0, boost: 0, prog: 0.03 * w.track.length, star: 0, safe: 0 });
+      w.track.project(p.x, p.z, p.i, k.track);
+    });
+    await page.locator('#test-in button').nth(kind === 'wasp' ? 2 : 1).click();
     await page.waitForSelector('.alert');
     await until(page, () => window.__log.some((e) => e.startsWith('hit')), null, 9000);
     await until(page, () => window.__kart.race.me.safe === 0, null, 6000);

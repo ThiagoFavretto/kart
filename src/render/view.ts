@@ -1,8 +1,10 @@
 import * as THREE from 'three';
-import { type Kart, turboStage } from '../sim/kart.ts';
+import { RING as RING_SIZE } from '../sim/constants.ts';
+import { type Item, RING } from '../sim/items.ts';
+import { type Kart, ringAngle, turboStage } from '../sim/kart.ts';
 import { wrapAngle } from '../sim/track.ts';
 import type { GameEvent, ThingKind, World } from '../sim/world.ts';
-import { kartModel, type KartModel, plantModel, SCALE, thingModel } from './models.ts';
+import { itemModel, kartModel, type KartModel, plantModel, SCALE, thingModel } from './models.ts';
 import { Graos, Marcas } from './art/efeitos.ts';
 import { Acabamento, ajusta, ambiente, CEU } from './art/luz.ts';
 import { forma } from './art/loja.ts';
@@ -28,6 +30,9 @@ export class View {
   private lean: number[] = [];
   private plants: (ReturnType<typeof plantModel> & { bite: number })[] = [];
   private things = new Map<number, THREE.Group>();
+  private rings: THREE.Group[] = [];
+  /** Lula e Fantasma em ação: aparecem por um instante sobre os karts. */
+  private visits: { mesh: THREE.Mesh; from: Kart; to: Kart; kind: 'squid' | 'ghost'; age: number }[] = [];
   private boxes!: THREE.InstancedMesh;
   private symbols!: THREE.InstancedMesh;
   private coins!: THREE.InstancedMesh;
@@ -75,6 +80,7 @@ export class View {
     this.race.clear();
     for (const m of [this.boxes, this.symbols, this.coins]) m?.dispose();
     this.things.clear();
+    this.visits = [];
     this.karts = world.karts.map((k) => {
       const m = kartModel(k.driver);
       this.race.add(m.root, m.shadow);
@@ -89,6 +95,7 @@ export class View {
       this.karts[i]!.body.add(p.root);
       return p;
     });
+    this.rings = this.karts.map((m) => { const g = new THREE.Group(); m.root.add(g); return g; });
     this.spin = world.karts.map(() => 0);
     this.lean = world.karts.map(() => 0);
     const n = world.track.boxes.length;
@@ -115,8 +122,12 @@ export class View {
       case 'explode': this.sparks.burst(x, y, z, 26, 0x3d3a44, 9, 'fumaca', 1.7); this.sparks.burst(x, y, z, 34, 0xff6a13, 13, 'brilho', 1.3); this.sparks.burst(x, y, z, 50, 0xffc24a, 20); this.sparks.ring(x, y, z, 0xff9a3d, 16); this.shake = Math.max(this.shake, Math.max(0, 1 - this.camPos.distanceTo(new THREE.Vector3(x, y, z)) / 40)); break;
       case 'coin': this.sparks.burst(x, y + 0.5, z, 7, 0xffd21f, 4, 'estrela', 0.22); break;
       case 'box': for (const c of [0xff5d8f, 0xffd60a, 0x5dfdcb, 0x5aa9ff, 0xffffff]) this.sparks.burst(x, y + 0.6, z, 6, c, 8, 'caco', 0.17); this.sparks.burst(x, y + 0.6, z, 8, 0xffffff, 5, 'estrela', 0.3); break;
+      case 'ink': this.visit('squid', this.world.karts[e.kart]!); break;
+      case 'steal': this.visit('ghost', this.world.karts[e.kart]!, this.world.karts[e.value]); break;
+      case 'gift': this.sparks.burst(x, y + 0.5, z, 14, 0xfff275, 6, 'estrela', 0.3); break;
+      case 'deploy': this.sparks.ring(x, y, z, 0xffffff, 3); break;
       case 'bite': this.plants[e.kart]!.bite = 1; break;
-      case 'block': this.sparks.burst(x, y, z, 16, 0x9dffb0, 6); break;
+      case 'block': this.sparks.burst(x, y, z, 16, 0x9dffb0, 6); this.sparks.burst(x, y, z, 10, 0xffffff, 7, 'caco', 0.2); break;
       case 'trick': this.sparks.burst(x, y + 0.4, z, 14, 0xfff275, 6, 'estrela', 0.28); break;
       case 'boost': this.sparks.burst(x, y, z, 10, STAGE_COLOR[e.value as 1] ?? 0xffffff, 7); this.flame[e.kart] = STAGE_COLOR[e.value as 1] ?? 0xff8a1f; break;
       case 'use': if (e.item === 'wave') this.sparks.ring(x, y, z, 0x7df9ff); if (e.item === 'storm') this.sparks.burst(x, y + 2, z, 50, 0xe0aaff, 16); break;
@@ -131,6 +142,7 @@ export class View {
     world.karts.forEach((k, i) => this.drawKart(k, i, alpha, dt));
     this.drawPickups();
     this.drawThings();
+    this.drawVisits(dt);
     this.sparks.step(dt);
     this.follow(alpha, dt);
     this.scenery?.update(this.camera.position);
@@ -175,6 +187,8 @@ export class View {
     m.shadow.scale.set(2.5 * size, 1, 3.5 * size);
     m.shadow.visible = m.root.visible && (!k.track.fall || Math.abs(k.track.d) < k.track.w / 2);
     this.carry(m, k);
+    this.orbit(k, i, alpha);
+    this.fade(m, k);
     const plant = this.plants[i]!;
     plant.root.visible = k.plant > 0;
     if (plant.root.visible) {
@@ -211,6 +225,64 @@ export class View {
     if (k.rocket > 0) for (let q = 0; q < 2; q++) { this.sparks.emit(...back(0, 44), q ? 0xff8a1f : 0xffd23f, 1, 0.55, 0.3, 0.6, 'brilho', 0); this.sparks.emit(...back(0, 54), 0xf1f3f8, 0.9, 0.6, 0.34, 0.6, 'fumaca'); }
   }
 
+  /** Peças girando em volta do kart. */
+  private orbit(k: Kart, i: number, alpha: number): void {
+    const g = this.rings[i]!, s = k.slots[0], item = s?.out ? s.item : null;
+    if (g.userData.item !== item) {
+      g.userData.item = item;
+      g.clear();
+      for (const p of item ? RING[item]! : []) { const m = itemModel(p); m.scale.setScalar(PIECE_SIZE[p] ?? 0.62); g.add(m); }
+    }
+    g.visible = !!item && k.rocket <= 0;
+    if (!item) return;
+    g.children.forEach((c, n) => {
+      const a = ringAngle(this.world.t + alpha, n, g.children.length);
+      c.visible = !!(s!.n & (1 << n));
+      c.position.set(Math.sin(a) * RING_SIZE.radius * SCALE, 0.25 + Math.sin(this.time * 4 + n) * 0.06, Math.cos(a) * RING_SIZE.radius * SCALE);
+      c.rotation.y = this.time * 5 + n;
+    });
+  }
+
+  /** Com o Fantasma, o próprio kart fica translúcido e os outros quase somem. */
+  private fade(m: KartModel, k: Kart): void {
+    const on = k.ghost > 0;
+    if (m.tint.transparent !== on) { m.tint.transparent = on; m.tint.needsUpdate = true; }
+    m.tint.opacity = on ? (k === this.me ? 0.38 : 0.1) + Math.sin(this.time * 6) * 0.04 : 1;
+    if (on) m.shadow.visible = false;
+  }
+
+  private visit(kind: 'squid' | 'ghost', from: Kart, to = from): void {
+    const mesh = itemModel(kind);
+    this.race.add(mesh);
+    this.visits.push({ mesh, from, to, kind, age: 0 });
+  }
+  private drawVisits(dt: number): void {
+    this.visits = this.visits.filter((v) => {
+      const before = v.age;
+      v.age += dt;
+      const { mesh, from, to, age } = v;
+      const [fx, fz] = [Math.sin(to.yaw), Math.cos(to.yaw)];
+      if (v.kind === 'squid') {
+        // Desce na frente do piloto, incha e esguicha.
+        const drop = Math.min(1, age / 0.35), puff = Math.max(0, 1 - Math.abs(age - 0.6) / 0.16);
+        mesh.position.set(to.x * SCALE + fx * 1.5, to.y * SCALE + 1.5 + (1 - drop) * 2.5 + Math.max(0, age - 0.85) * 9, to.z * SCALE + fz * 1.5);
+        mesh.rotation.y = to.yaw + Math.PI;
+        mesh.scale.set(0.95 * (1 + puff * 0.35), 0.95 * (1 - puff * 0.28), 0.95 * (1 + puff * 0.35));
+        if (before < 0.6 && age >= 0.6) this.sparks.burst(mesh.position.x, mesh.position.y + 0.3, mesh.position.z, 26, 0x1d0f38, 5, 'fumaca', 0.5);
+        if (age < 1.3) return true;
+      } else {
+        // Vai até a vítima e volta com o item no saco.
+        const s = Math.sin(Math.min(1, age / 1.5) * Math.PI), x = from.x + (to.x - from.x) * s, y = from.y + (to.y - from.y) * s, z = from.z + (to.z - from.z) * s;
+        mesh.position.set(x * SCALE, y * SCALE + 1.9 + Math.sin(this.time * 8) * 0.12, z * SCALE);
+        mesh.rotation.y = Math.atan2(to.x - from.x, to.z - from.z) + (age > 0.75 ? Math.PI : 0);
+        if (Math.random() < 0.5) this.sparks.emit(mesh.position.x, mesh.position.y + 0.4, mesh.position.z, 0xbffff2, 0.5, 0.3, 0.5, 0.4, 'brilho', 0);
+        if (age < 1.5) return true;
+      }
+      this.race.remove(mesh);
+      return false;
+    });
+  }
+
   private carry(m: KartModel, k: Kart): void {
     const kind = k.held as ThingKind | null;
     if (m.held.userData.kind === kind) return;
@@ -245,7 +317,7 @@ export class View {
       let g = this.things.get(e.id);
       if (!g) { g = thingModel(e.kind); this.things.set(e.id, g); this.race.add(g); }
       g.position.set(e.x * SCALE, e.y * SCALE, e.z * SCALE);
-      g.rotation.y = e.kind === 'disc' || e.kind === 'hunter' ? this.time * 12 : e.dir;
+      g.rotation.y = e.kind === 'disc' || e.kind === 'hunter' ? this.time * 12 : e.kind === 'boomerang' ? this.time * 22 : e.dir;
       if (e.kind === 'fire') this.sparks.emit(e.x * SCALE, e.y * SCALE + 0.5, e.z * SCALE, Math.random() < 0.5 ? 0xff5a0a : 0xffb020, 0.5, 0.42, 0.32, 0.8, 'brilho', -2);
       if (e.kind === 'bomb' && Math.random() < 0.7) this.sparks.emit(e.x * SCALE, e.y * SCALE + 1.35, e.z * SCALE, 0xffc24a, 1.2, 0.09, 0.35, 2.5, 'faisca');
       (g.userData.bate as ((t: number) => void) | undefined)?.(this.time);
@@ -276,6 +348,9 @@ export class View {
   }
 
 }
+
+/** Tamanho das peças do anel; a forma original é a do item solto na pista. */
+const PIECE_SIZE: Partial<Record<Item, number>> = { oil: 0.6, disc: 0.72, hunter: 0.72, turbo: 0.6, bomb: 0.62, squid: 0.6, star: 0.55, coin: 0.7 };
 
 const SCULPT = pintura({ contorno: 0.5 });
 /** Vidro da caixa de item: arco-íris que muda com o ângulo, claro nas bordas. */

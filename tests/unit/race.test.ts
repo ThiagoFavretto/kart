@@ -1,24 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type Item, ITEM_TABLE, ITEMS, rollItem } from '../../src/sim/items.ts';
 import { lapOf, World } from '../../src/sim/world.ts';
-import { SUNFLOWER, Track } from '../../src/sim/track.ts';
-
-const track = new Track(SUNFLOWER);
-const grid = (n = 12, control: 'bot' | 'remote' | 'human' = 'bot') => Array.from({ length: n }, (_, i) => ({ name: `k${i}`, driver: i % 6, control }));
-/** Mundo na corrida, com karts parados e afastados. */
-function still(n = 3) {
-  const w = new World(track, grid(n, 'remote'), 5);
-  w.t = 1;
-  w.karts.forEach((_, i) => put(w, i, 3000 - i * 600));
-  return w;
-}
-function put(w: World, i: number, s: number, d = 0) {
-  const k = w.karts[i]!, p = track.place(s, d);
-  Object.assign(k, { x: p.x, y: p.y, z: p.z, yaw: p.heading, dir: p.heading, prog: s });
-  track.project(p.x, p.z, p.i, k.track);
-}
-const give = (w: World, i: number, item: (typeof ITEMS)[number], n = 1) => { w.karts[i]!.slots[0] = { item, n, roll: 0 }; };
-const press = (w: World, i: number) => { w.karts[i]!.input.item = true; w.step(); w.karts[i]!.input.item = false; };
+import { give, grid, press, put, still, track } from './mundo.ts';
 
 describe('corrida completa', () => {
   it.each([1, 7, 42])('12 do computador terminam três voltas (semente %i)', (seed) => {
@@ -55,7 +38,7 @@ describe('corrida completa', () => {
 });
 
 describe('sorteio', () => {
-  const ctx = { distance: 0, idle: false, other: null as Item | null, rareLocked: false, plantOut: false };
+  const ctx = { distance: 0, idle: false, other: null as Item | null, rareLocked: false, plantOut: false, ghostOut: false, bot: false };
   const many = (c: Partial<typeof ctx>) => {
     let s = 1;
     const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
@@ -204,9 +187,11 @@ describe('itens', () => {
   });
   it('turbo triplo tem três usos; o segundo item passa à frente', () => {
     const w = still(1), k = w.karts[0]!;
-    give(w, 0, 'turbo3', 3);
+    give(w, 0, 'turbo3');
     k.slots[1] = { item: 'coin', n: 1, roll: 0 };
-    for (let i = 0; i < 3; i++) { expect(k.slots[0]!.item).toBe('turbo3'); press(w, 0); w.step(); }
+    press(w, 0); w.step();
+    expect(k.boost).toBe(0);
+    for (let i = 0; i < 3; i++) { expect(k.slots[0]!.item).toBe('turbo3'); press(w, 0); w.step(); expect(k.boost).toBeGreaterThan(0); }
     expect(k.slots[0]!.item).toBe('coin');
     press(w, 0);
     expect(k.coins).toBe(2);

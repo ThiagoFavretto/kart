@@ -16,6 +16,8 @@ it('estado geral vai e volta', () => {
   const w = new World(track, Array.from({ length: 12 }, (_, i) => ({ name: '', driver: i % 6, control: 'bot' as const })), 3);
   for (let i = 0; i < 2200; i++) w.step();
   w.karts[4]!.slots = [{ item: 'turbo3', n: 2, roll: 0 }, { item: 'coin', n: 1, roll: 90 }];
+  w.karts[5]!.slots = [{ item: 'eight', n: 0b10110101, roll: 0, out: true }, null];
+  Object.assign(w.karts[6]!, { ghost: 9, ink: 0 }); Object.assign(w.karts[7]!, { ghost: 0, ink: 9 });
   w.boxes[3] = 10;
   Object.assign(w.karts[2]!, { plant: 50, fire: 0 });
   w.karts[3]!.fire = 50;
@@ -28,6 +30,8 @@ it('estado geral vai e volta', () => {
     expect([q.place, q.coins, q.held, q.finish]).toEqual([k.place, k.coins, k.held, k.finish]);
   });
   expect(s.karts[4]!.slots).toEqual(w.karts[4]!.slots);
+  expect(s.karts[5]!.slots).toEqual(w.karts[5]!.slots);
+  expect(s.karts.map((q) => [q.ghost, q.ink])).toEqual(w.karts.map((k) => [k.ghost > 0, k.ink > 0]));
   expect(s.boxes).toEqual(w.boxes.map((b) => b <= 0));
   expect(s.things.map((e) => [e.kind, e.target])).toEqual(w.things.map((e) => [e.kind, e.target]));
   expect(s.karts.map((q) => [q.plant, q.fire])).toEqual(w.karts.map((k) => [k.plant > 0, k.fire > 0]));
@@ -103,6 +107,22 @@ describe('sala', () => {
     s(true); s(false);
     r.step(); r.step();
     expect(k.coins).toBe(2);
+  });
+  it('no Carrossel vale a peça que o jogador viu à frente', () => {
+    const r = new Room('ABCD'), a = player(1);
+    r.join(a.p); r.start(a.p, 1, 5);
+    while (r.world!.t < 1) r.step();
+    const k = r.world!.karts.find((x) => x.control === 'remote')!;
+    k.slots[0] = { item: 'eight', n: 255, roll: 0, out: true };
+    const v = new DataView(encodeState(k, true));
+    r.state(a.p, { ...decodeState(v)!, pick: 0 });
+    r.step();
+    expect(k.coins).toBe(2);
+    expect(k.slots[0]!.n).toBe(0b11111110);
+    r.state(a.p, { ...decodeState(v)!, item: false }); r.step();
+    // Peça que já saiu não vale: o servidor usa a que está à frente.
+    r.state(a.p, { ...decodeState(v)!, pick: 0 }); r.step();
+    expect(k.slots[0]!.n.toString(2).replaceAll('0', '')).toBe('111111');
   });
   it('salto impossível é ignorado', () => {
     const r = new Room('ABCD'), a = player(1);

@@ -1,5 +1,5 @@
 import type { World } from '../sim/world.ts';
-import { hitKart, type Kart, turboStage } from '../sim/kart.ts';
+import { hitKart, type Kart, takeGift, turboStage } from '../sim/kart.ts';
 import { type Projection, wrapAngle } from '../sim/track.ts';
 import {
   type ClientMessage, decodeSnapshot, encodeState, PROTOCOL, type ServerMessage, type Snapshot, type SnapKart, SNAPSHOT_EVERY,
@@ -7,7 +7,7 @@ import {
 
 /** Atraso de exibição dos outros karts, em quadros: dois estados mais folga para a rede. */
 const DELAY = SNAPSHOT_EVERY * 2 + 2;
-const OWN_FROM_SERVER = new Set(['hit', 'block', 'coin', 'box', 'finish', 'explode']);
+const OWN_FROM_SERVER = new Set(['hit', 'block', 'coin', 'box', 'finish', 'explode', 'ink', 'steal', 'gift']);
 
 export type NetStatus = 'connecting' | 'waking' | 'open' | 'closed';
 
@@ -115,6 +115,8 @@ export class OnlineRace {
         if (!OWN_FROM_SERVER.has(e.type)) continue;
         if (e.type === 'hit' && e.hit) { hitKart(this.me, e.hit); }
         if (e.type === 'block') this.me.held = null;
+        if (e.type === 'ink') takeGift(this.me, 'squid');
+        if (e.type === 'gift' && e.item) takeGift(this.me, e.item);
       }
       this.world.events.push(e);
     }
@@ -136,7 +138,7 @@ export class OnlineRace {
       const o = p.things.find((x) => x.id === e.id) ?? e;
       return {
         ...e, x: o.x + (e.x - o.x) * mix, y: o.y + (e.y - o.y) * mix, z: o.z + (e.z - o.z) * mix,
-        owner: -1, speed: 0, age: 0, bounces: 0, track: NO_TRACK,
+        owner: -1, speed: 0, age: 0, bounces: 0, left: 0, track: NO_TRACK,
       };
     });
   }
@@ -165,7 +167,10 @@ export class OnlineRace {
     k.fire = q.fire ? 2 : 0;
     k.stop = q.stop ? 2 : 0;
     k.respawn = q.respawn ? 2 : 0;
+    k.ghost = q.ghost ? 2 : 0;
+    k.ink = q.ink ? 2 : 0;
     k.held = q.held;
+    k.slots = q.slots;
     k.prog = q.prog;
     this.world.track.project(k.x, k.z, k.track.i, k.track, far ? 80 : 8);
   }
