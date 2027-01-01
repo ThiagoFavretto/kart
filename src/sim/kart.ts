@@ -41,7 +41,7 @@ export interface Kart {
   coins: number;
   slots: (Slot | null)[];
   held: Item | null; itemHeld: boolean; uses: number;
-  stop: number; safe: number; star: number; rocket: number; shrink: number; gold: number; stall: number; respawn: number;
+  stop: number; safe: number; star: number; rocket: number; shrink: number; gold: number; fire: number; shots: number; plant: number; bite: number; stall: number; respawn: number;
   gasSince: number | null;
   place: number;
   finish: number | null;
@@ -52,7 +52,7 @@ export interface Kart {
 export type Emit = (type: EventType, kart: Kart, value?: number) => void;
 export type EventType =
   | 'hop' | 'drift' | 'charge' | 'boost' | 'trick' | 'pad' | 'land' | 'bump' | 'fall' | 'respawn' | 'stall'
-  | 'hit' | 'block' | 'coin' | 'box' | 'use' | 'throw' | 'explode' | 'lap' | 'finish' | 'draft' | 'go';
+  | 'hit' | 'block' | 'coin' | 'box' | 'use' | 'throw' | 'explode' | 'bite' | 'lap' | 'finish' | 'draft' | 'go';
 
 export const statsOf = (k: Kart) => C.DRIVERS[k.driver]!.stats;
 export const turboStage = (k: Kart): 0 | 1 | 2 | 3 => {
@@ -73,7 +73,7 @@ export function createKart(id: number, name: string, driver: number, control: Co
     track: { i: p.i, s: track.wrap(-back), d, y: p.y, w: 300, fall: false }, prog: -back,
     drift: 0, charge: 0, driftHeld: false, driftWanted: false, boost: 0, boostPower: 1, boostAccel: 0, trick: false, launched: false,
     draft: 0, offroad: false, coins: 0, slots: [null, null], held: null, itemHeld: false, uses: 0,
-    stop: 0, safe: 0, star: 0, rocket: 0, shrink: 0, gold: 0, stall: 0, respawn: 0, gasSince: null,
+    stop: 0, safe: 0, star: 0, rocket: 0, shrink: 0, gold: 0, fire: 0, shots: 0, plant: 0, bite: 0, stall: 0, respawn: 0, gasSince: null,
     place: id + 1, finish: null, skill: 1, lane: 0, itemWait: 0, stuck: 0,
   };
 }
@@ -95,7 +95,7 @@ export function hitKart(k: Kart, kind: C.HitKind): void {
 
 /** Contadores que valem também para karts remotos. */
 export function tickTimers(k: Kart): void {
-  for (const t of ['stop', 'safe', 'star', 'rocket', 'shrink', 'gold', 'stall', 'boost'] as const) if (k[t] > 0) k[t]--;
+  for (const t of ['stop', 'safe', 'star', 'rocket', 'shrink', 'gold', 'fire', 'plant', 'stall', 'boost'] as const) if (k[t] > 0) k[t]--;
   if (k.respawn > 0) k.respawn--;
   for (const s of k.slots) if (s && s.roll > 0) s.roll--;
 }

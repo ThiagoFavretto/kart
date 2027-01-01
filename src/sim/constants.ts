@@ -43,6 +43,15 @@ export const OFFROAD = 0.5; // F1, terreno médio
 export const ITEM_BOOST = { frames: 80, power: 1.35, accel: 0.15 };
 export const PAD_BOOST = { frames: 55, power: 1.3, accel: 0.15 };
 export const DRAFT = { near: 45, far: 170, width: 26, charge: 70, frames: 50, power: 1.12, accel: 0.08 };
+/**
+ * Projéteis, em unidades por quadro. Nenhuma fonte publica estes valores; a faixa vem de F27 e F28: em 200cc, cerca de
+ * 1,5 vez o 150cc (uns 12), só se escapa do casco travado no alvo com impulso. Logo, travado passa de 12 e livre é mais rápido.
+ */
+export const SHOT = { disc: 15, hunter: 15, hunterLocked: 13, wasp: 24, waspLocked: 15, fire: 14.5, lock: 420 };
+export const FIRE_FRAMES = 10 * FPS; // F25, valor do Mario Kart 7
+export const FIRE_SHOTS = 10; // F25, valor do Mario Kart 7
+/** F26: morde sozinha de tempos em tempos, mais rápido com o botão, e cada mordida gasta o tempo dela. Quadros e alcance: decisão nossa. */
+export const PLANT = { frames: 480, auto: 100, again: 28, cost: 24, open: 10, reach: 52, radius: 46 };
 export const GOLD_FRAMES = 450;
 
 /** Largada: F7. Quadros em relação ao "JÁ". */
@@ -67,10 +76,11 @@ export const HOP = 1.6; // decisão nossa
 export const RAMP_JUMP = 4.2; // decisão nossa
 export const COINS_LOST = 3; // F8
 
-export type HitKind = 'disc' | 'oil' | 'blast' | 'storm' | 'wave' | 'star' | 'rocket';
+export type HitKind = 'disc' | 'oil' | 'blast' | 'storm' | 'wave' | 'star' | 'rocket' | 'fire' | 'plant';
 /** F1: quadros parado e, depois, invencível. */
 export const HIT: Record<HitKind, readonly [stop: number, safe: number]> = {
   disc: [90, 91], oil: [90, 90], blast: [90, 90], storm: [60, 90], wave: [65, 56], star: [60, 60], rocket: [63, 56],
+  fire: [63, 56], plant: [60, 60],
 };
 
 export interface Driver { name: string; color: number; accent: number; stats: Stats }

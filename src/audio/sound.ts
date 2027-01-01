@@ -96,10 +96,12 @@ export class Sound {
       case 'pad': case 'draft': this.hiss(0.45, 1300, 0.22); break;
       case 'trick': this.tone(600, 0.2, 'triangle', 0.25, 1300); break;
       case 'coin': this.tone(1320, 0.07, 'square', 0.1); this.tone(1760, 0.18, 'square', 0.1, 0, 0.07); break;
+      case 'bite': this.tone(180, 0.12, 'sawtooth', 0.3, 520); this.tone(95, 0.1, 'square', 0.3, 50, 0.13); break;
       case 'box': for (let i = 0; i < 5; i++) this.tone(500 + i * 160, 0.09, 'triangle', 0.17, 0, i * 0.05); break;
       case 'use': case 'throw':
         if (e.item === 'star') for (let i = 0; i < 8; i++) this.tone(660 * 1.122 ** i, 0.12, 'square', 0.1, 0, i * 0.06);
         else if (e.item === 'wave') this.tone(140, 0.5, 'sawtooth', 0.4, 60);
+        else if (e.item === 'fire') { this.hiss(0.25, 700, 0.35); this.tone(420, 0.2, 'triangle', 0.25, 140); }
         else if (e.type === 'throw') this.tone(700, 0.18, 'sine', 0.25, 250);
         break;
       case 'hit': this.tone(500, 0.6, 'sawtooth', 0.25, 90); this.hiss(0.3, 800, 0.3); break;
@@ -109,6 +111,11 @@ export class Sound {
       case 'stall': this.tone(120, 0.7, 'sawtooth', 0.3, 40); break;
       case 'finish': [523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone(f, 0.3, 'square', 0.14, 0, i * 0.13)); this.playing = false; break;
     }
+  }
+  /** Alarme de perseguição: agudo e curto no casco vermelho, sirene na Vespa. */
+  alarm(kind: 'hunter' | 'wasp'): void {
+    if (kind === 'hunter') this.tone(1480, 0.07, 'square', 0.16);
+    else this.tone(620, 0.16, 'sawtooth', 0.17, 980);
   }
   beep(): void { this.tone(440, 0.25, 'square', 0.2); }
   lap(last: boolean): void { (last ? [784, 988, 1175, 1568] : [784, 1175]).forEach((f, i) => this.tone(f, 0.16, 'square', 0.13, 0, i * 0.1)); }

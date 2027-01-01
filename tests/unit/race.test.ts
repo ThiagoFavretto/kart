@@ -55,7 +55,7 @@ describe('corrida completa', () => {
 });
 
 describe('sorteio', () => {
-  const ctx = { distance: 0, idle: false, other: null as Item | null, rareLocked: false };
+  const ctx = { distance: 0, idle: false, other: null as Item | null, rareLocked: false, plantOut: false };
   const many = (c: Partial<typeof ctx>) => {
     let s = 1;
     const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
@@ -78,6 +78,11 @@ describe('sorteio', () => {
     for (const x of ['star', 'rocket', 'storm', 'gold', 'turbo3']) expect(n.has(x)).toBe(false);
   });
   it('com moeda guardada não vem outra (F13)', () => expect(many({ other: 'coin' }).has('coin')).toBe(false));
+  it('bola de fogo e planta saem no meio do pelotão; só uma planta por vez (F3, F5)', () => {
+    const n = many({ distance: 1500 });
+    expect(n.get('fire')! / n.get('plant')!).toBeCloseTo(10 / 15, 1);
+    expect(many({ distance: 1500, plantOut: true }).has('plant')).toBe(false);
+  });
   it('a tabela cobre todas as distâncias', () => {
     expect(ITEM_TABLE.at(-1)![0]).toBe(Infinity);
     for (const [, w] of ITEM_TABLE) expect(w).toHaveLength(ITEMS.length);
@@ -114,6 +119,65 @@ describe('itens', () => {
     for (let i = 0; i < 120; i++) w.step();
     expect(w.events.some((e) => e.type === 'block')).toBe(true);
     expect(w.events.some((e) => e.type === 'hit')).toBe(false);
+  });
+  it('casco vermelho avisa o alvo, com distância e lado, e o atinge', () => {
+    const w = still(3);
+    w.step();
+    give(w, 1, 'hunter');
+    press(w, 1); w.step();
+    const [t] = w.threats(w.karts[0]!);
+    expect(t).toMatchObject({ kind: 'hunter' });
+    expect(w.threats(w.karts[2]!)).toEqual([]);
+    const gap = t!.gap;
+    for (let i = 0; i < 20; i++) w.step();
+    expect(w.threats(w.karts[0]!)[0]!.gap).toBeLessThan(gap - 200);
+    for (let i = 0; i < 60; i++) w.step();
+    expect(w.events.filter((e) => e.type === 'hit').map((e) => e.kart)).toEqual([0]);
+    expect(w.threats(w.karts[0]!)).toEqual([]);
+  });
+  it('travado no alvo, o casco alcança quem está em velocidade máxima', () => {
+    const w = new World(track, [{ name: 'a', driver: 5, control: 'bot' }, { name: 'b', driver: 2, control: 'remote' }], 3);
+    w.t = 1;
+    const a = w.karts[0]!;
+    put(w, 0, 3000); put(w, 1, 2200);
+    a.speed = 7.9; a.coins = 10;
+    w.step();
+    give(w, 1, 'hunter');
+    press(w, 1);
+    let n = 0;
+    while (!w.events.some((e) => e.type === 'hit') && n < 400) { w.step(); n++; }
+    expect(n).toBeGreaterThan(60);
+    expect(n).toBeLessThan(200);
+  });
+  it('bola de fogo: dez tiros (F25); parado 63 quadros (F1)', () => {
+    const w = still(2), [a, b] = [w.karts[1]!, w.karts[0]!];
+    put(w, 1, 2700);
+    a.yaw = a.dir = Math.atan2(b.x - a.x, b.z - a.z);
+    give(w, 1, 'fire');
+    press(w, 1);
+    for (let i = 0; i < 60 && b.stop === 0; i++) w.step();
+    expect(b.stop).toBe(63);
+    for (let i = 0; i < 9; i++) { expect(a.fire).toBeGreaterThan(0); w.step(); press(w, 1); }
+    expect(a.fire).toBe(0);
+    expect(w.events.filter((e) => e.type === 'throw')).toHaveLength(10);
+  });
+  it('planta morde kart, óleo e moeda à frente, dá impulso e acaba', () => {
+    const w = still(2), [a, b] = [w.karts[1]!, w.karts[0]!];
+    put(w, 1, 2940);
+    give(w, 1, 'plant');
+    press(w, 1); w.step();
+    expect(b.stop).toBeGreaterThan(55);
+    expect(a.boost).toBeGreaterThan(0);
+    let n = 0;
+    while (a.plant > 0 && n < 1000) { w.step(); n++; }
+    expect(n).toBeLessThan(480);
+    expect(w.events.filter((e) => e.type === 'bite').length).toBeGreaterThan(2);
+    const c = track.coins[0]!, w2 = still(1), k = w2.karts[0]!;
+    put(w2, 0, c.s - 60, c.d);
+    give(w2, 0, 'plant');
+    press(w2, 0);
+    w2.step();
+    expect(k.coins).toBeGreaterThan(0);
   });
   it('vespa chega ao líder; a onda a destrói', () => {
     const run = (defend: boolean) => {

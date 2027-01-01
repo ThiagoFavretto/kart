@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { type Kart, turboStage } from '../sim/kart.ts';
 import { wrapAngle } from '../sim/track.ts';
 import type { GameEvent, ThingKind, World } from '../sim/world.ts';
-import { kartModel, type KartModel, SCALE, thingModel } from './models.ts';
+import { kartModel, type KartModel, plantModel, SCALE, thingModel } from './models.ts';
 import { buildScenery } from './scenery.ts';
 
 const STAGE_COLOR = [0xffffff, 0x3aa7ff, 0xff9a1f, 0xc04dff] as const;
@@ -22,6 +22,7 @@ export class View {
   private before: Pose[] = [];
   private spin: number[] = [];
   private lean: number[] = [];
+  private plants: (ReturnType<typeof plantModel> & { bite: number })[] = [];
   private things = new Map<number, THREE.Group>();
   private boxes!: THREE.InstancedMesh;
   private coins!: THREE.InstancedMesh;
@@ -69,6 +70,15 @@ export class View {
       this.race.add(m.root, m.shadow);
       return m;
     });
+    this.plants = world.karts.map((_, i) => {
+      const p = { ...plantModel(), bite: 0 };
+      p.root.position.set(0, 0.55, 1.15);
+      // Grande o bastante para o piloto não tapar a planta na câmera de trás.
+      p.root.scale.setScalar(1.7);
+      p.root.visible = false;
+      this.karts[i]!.body.add(p.root);
+      return p;
+    });
     this.spin = world.karts.map(() => 0);
     this.lean = world.karts.map(() => 0);
     const gem = new THREE.BoxGeometry(1.5, 1.5, 1.5);
@@ -93,6 +103,7 @@ export class View {
       case 'explode': this.sparks.burst(x, y, z, 70, 0xff7b00, 15); this.sparks.burst(x, y, z, 40, 0x444444, 9); this.shake = Math.max(this.shake, Math.max(0, 1 - this.camPos.distanceTo(new THREE.Vector3(x, y, z)) / 40)); break;
       case 'coin': this.sparks.burst(x, y + 0.5, z, 8, 0xffd21f, 4); break;
       case 'box': this.sparks.burst(x, y + 0.6, z, 20, 0x9be7ff, 7); break;
+      case 'bite': this.plants[e.kart]!.bite = 1; break;
       case 'block': this.sparks.burst(x, y, z, 16, 0x9dffb0, 6); break;
       case 'trick': this.sparks.burst(x, y + 0.4, z, 18, 0xfff275, 6); break;
       case 'boost': this.sparks.burst(x, y, z, 10, STAGE_COLOR[e.value as 1] ?? 0xffffff, 5); break;
@@ -146,6 +157,16 @@ export class View {
     m.shadow.rotation.y = yaw;
     m.shadow.visible = m.root.visible && (!k.track.fall || Math.abs(k.track.d) < k.track.w / 2);
     this.carry(m, k);
+    const plant = this.plants[i]!;
+    plant.root.visible = k.plant > 0;
+    if (plant.root.visible) {
+      // Bote: estica para a frente de boca aberta e fecha no fim.
+      plant.bite = Math.max(0, plant.bite - dt * 3.2);
+      const b = plant.bite, lunge = Math.sin(b * Math.PI), open = b > 0.45 ? 0.95 : b > 0 ? 0.06 : 0.28 + Math.sin(this.time * 5 + i) * 0.1;
+      plant.head.position.set(0, 0.72 - lunge * 0.2, 0.05 + lunge * 1.1);
+      plant.upper.rotation.x = -open;
+      plant.lower.rotation.x = open * 0.7;
+    }
 
     if (k.respawn > 0) return;
     const back = (side: number, far: number): [number, number, number] => [
@@ -159,6 +180,7 @@ export class View {
     }
     if (k.offroad && Math.abs(k.speed) > 1.5 && Math.random() < 0.5) this.sparks.emit(...back(Math.random() * 28 - 14, 16), 0x9a7b45, 1.5, 0.26, 0.5, 2);
     if (k.star > 0) this.sparks.emit(...back(Math.random() * 30 - 15, 0), new THREE.Color().setHSL(Math.random(), 1, 0.65).getHex(), 1.5, 0.16, 0.6, 2);
+    if (k.fire > 0 && Math.random() < 0.6) this.sparks.emit(...back(Math.random() > 0.5 ? 20 : -20, Math.random() * 30 - 15), Math.random() < 0.5 ? 0xff6a13 : 0xffd60a, 0.8, 0.16, 0.4, 2);
     if (k.draft > 15 && k === this.me) this.sparks.emit(...back(Math.random() > 0.5 ? 22 : -22, -30), 0xffffff, 0.3, 0.06, 0.25, 0.2);
   }
 
@@ -193,6 +215,7 @@ export class View {
       if (!g) { g = thingModel(e.kind); this.things.set(e.id, g); this.race.add(g); }
       g.position.set(e.x * SCALE, e.y * SCALE, e.z * SCALE);
       g.rotation.y = e.kind === 'disc' || e.kind === 'hunter' ? this.time * 12 : e.dir;
+      if (e.kind === 'fire') this.sparks.emit(e.x * SCALE, e.y * SCALE + 0.5, e.z * SCALE, 0xff7b00, 0.6, 0.16, 0.3, 0.8);
       if (e.kind === 'bomb') g.scale.setScalar(1 + Math.sin(this.time * 16) * 0.06);
     }
     for (const [id, g] of this.things) if (!seen.has(id)) { this.race.remove(g); this.things.delete(id); }

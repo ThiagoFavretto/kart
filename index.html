@@ -14,9 +14,10 @@
   <div id="place"><b></b><span></span></div>
   <div id="lap"></div>
   <div id="coins"></div>
-  <div id="slots"><div class="slot"></div><div class="slot small"></div></div>
+  <div id="slots"><div class="slot"></div><div class="slot small"></div><div id="active" hidden></div></div>
   <canvas id="map" width="360" height="360"></canvas>
   <ol id="order"></ol>
+  <div id="danger" role="status"></div>
   <div id="big" role="status"></div>
   <div id="note" role="status"></div>
   <div id="speed"></div>
@@ -52,6 +53,7 @@
       </dl>
       <p>Gamepad: A acelera, B freia, RB derrapa, LB usa item, X olha para trás.</p>
     </details>
+    <details><summary>Itens</summary><ul id="items"></ul></details>
   </section>
 </main>
 

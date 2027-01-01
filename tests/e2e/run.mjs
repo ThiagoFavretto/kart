@@ -58,14 +58,19 @@ async function controls(browser) {
     Object.assign(k, { x: p.x, y: p.y, z: p.z, yaw: p.heading, dir: p.heading, speed, prog: s * w.track.length, stop: 0, safe: 600, drift: 0, charge: 0, boost: 0, respawn: 0 });
     w.track.project(p.x, p.z, p.i, k.track);
   }, [s, d, speed]);
-  await place(0.74, -110);
+  await place(0.74, -185);
   await page.keyboard.down('KeyA'); await page.keyboard.down('Space');
   await until(page, () => window.__kart.race.me.drift === 1);
-  await shot(page, 'derrapagem');
-  await until(page, () => window.__kart.race.me.charge > 270 || window.__kart.race.me.drift === 0);
+  await until(page, () => window.__kart.race.me.charge > 256 || window.__kart.race.me.drift === 0);
   assert.equal((await info(page)).drift, 1, 'a derrapagem se mantém até o turbo');
   await page.keyboard.up('Space'); await page.keyboard.up('KeyA');
   await until(page, () => window.__kart.race.me.boost > 0 && window.__kart.race.me.drift === 0, null, 1000);
+  // A captura demora e deixaria o kart sair da pista: fica em uma segunda derrapagem.
+  await place(0.74, -185);
+  await page.keyboard.down('KeyA'); await page.keyboard.down('Space');
+  await until(page, () => window.__kart.race.me.drift === 1);
+  await shot(page, 'derrapagem');
+  await page.keyboard.up('Space'); await page.keyboard.up('KeyA');
   // Item segurado vira escudo e é lançado ao soltar.
   await place(0.02);
   await page.evaluate(() => { window.__kart.race.me.slots[0] = { item: 'oil', n: 1, roll: 0 }; });
@@ -88,6 +93,62 @@ async function controls(browser) {
   assert.deepEqual(errors, []);
   await page.close();
   say('ok controles: largada com impulso, derrapagem, escudo, queda, pausa');
+}
+
+/** Aviso de perseguição, planta e bola de fogo, com capturas. */
+async function items(browser) {
+  const { page, errors } = await open(browser);
+  await page.click('#menu details:last-of-type summary');
+  await shot(page, 'menu-itens');
+  assert.equal(await page.locator('#items li').count(), 15);
+  await page.click('#solo');
+  await until(page, () => window.__kart.race.world.t > 3);
+  const setup = (s, item) => page.evaluate(([s, item]) => {
+    const { me, world: w } = window.__kart.race, L = w.track.length;
+    w.things = [];
+    const put = (k, at, d, speed) => {
+      const p = w.track.place(at, d);
+      Object.assign(k, { x: p.x, y: p.y, z: p.z, yaw: p.heading, dir: p.heading, speed, prog: at, stop: 0, safe: 0, boost: 0, respawn: 0, slots: [null, null], held: null, star: 0, plant: 0, fire: 0 });
+      w.track.project(p.x, p.z, p.i, k.track);
+    };
+    w.karts.forEach((k, i) => { if (k !== me) put(k, s * L + (i < 2 ? 90 + i * 120 : -900 - i * 60), i < 2 ? i * 50 - 10 : 0, 0); });
+    put(me, s * L, 0, 0);
+    if (item) me.slots[0] = { item, n: 1, roll: 0 };
+  }, [s, item]);
+  const chase = (kind) => page.evaluate((kind) => {
+    const { me, world: w } = window.__kart.race, p = w.track.place(me.track.s - 1100, 60);
+    w.things.push({ id: 999, kind, owner: 5, x: p.x, y: p.y, z: p.z, dir: p.heading, speed: 15, age: 0, bounces: 0, target: me.id, track: { i: p.i, s: me.track.s - 1100, d: 60, y: p.y, w: 300, fall: false } });
+  }, kind);
+  await setup(0.02, null);
+  await chase('hunter');
+  await page.waitForSelector('.alert');
+  assert.equal(await page.textContent('.alert b'), 'Casco vermelho atrás!');
+  await page.waitForTimeout(450);
+  await shot(page, 'aviso-vermelho');
+  await until(page, () => window.__kart.race.me.stop > 0, null, 5000);
+  await until(page, () => !document.querySelector('.alert'), null, 2000);
+  await setup(0.02, 'plant');
+  await page.keyboard.press('KeyE');
+  await until(page, () => window.__kart.race.me.plant > 0 && window.__kart.race.me.bite < 90);
+  await shot(page, 'planta');
+  assert.ok(await page.evaluate(() => window.__kart.race.world.karts[0].stop > 0), 'a planta mordeu');
+  await setup(0.02, 'fire');
+  for (let i = 0; i < 4; i++) { await page.keyboard.press('KeyE'); await page.waitForTimeout(90); }
+  await shot(page, 'fogo');
+  assert.ok(await page.evaluate(() => window.__kart.race.me.shots < 9), 'atirou mais de uma vez');
+  await setup(0.02, 'disc');
+  await page.keyboard.press('KeyE');
+  await page.waitForTimeout(60);
+  await shot(page, 'casco-verde');
+  // Vespa: o jogador precisa ser o primeiro.
+  await page.evaluate(() => { const { me, world: w } = window.__kart.race; for (const k of w.karts) if (k !== me) k.prog -= 9000; });
+  await chase('wasp');
+  await page.waitForSelector('.alert');
+  await page.waitForTimeout(700);
+  await shot(page, 'aviso-azul');
+  assert.deepEqual(errors, []);
+  await page.close();
+  say('ok itens: aviso vermelho e azul, planta, bola de fogo');
 }
 
 async function solo(browser) {
@@ -192,7 +253,7 @@ async function server(browser) {
 const stop = await serve();
 const browser = await launch();
 try {
-  const jobs = { controls, solo, online, server };
+  const jobs = { controls, items, solo, online, server };
   // Sem argumento, joga tudo ao mesmo tempo; com argumentos, só os roteiros pedidos.
   const names = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(jobs);
   const done = await Promise.allSettled(names.map((n) => jobs[n](browser)));

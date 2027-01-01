@@ -11,7 +11,7 @@ export interface Player {
 }
 interface Seat { player: Player; kart: Kart; itemQueue: boolean[] }
 
-const SHARED: ReadonlySet<EventType> = new Set(['hit', 'block', 'coin', 'box', 'use', 'throw', 'explode', 'finish', 'boost', 'trick', 'fall']);
+const SHARED: ReadonlySet<EventType> = new Set(['hit', 'block', 'coin', 'box', 'use', 'throw', 'explode', 'bite', 'finish', 'boost', 'trick', 'fall']);
 const track = new Track(SUNFLOWER);
 /** Maior salto aceito entre dois estados; cobre a volta à pista depois de cair. */
 const MAX_JUMP = 1500;

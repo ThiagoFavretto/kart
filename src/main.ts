@@ -1,5 +1,5 @@
 import { DRIVERS, FPS, LAPS, MAX_KARTS } from './sim/constants.ts';
-import { ITEM_LABEL } from './sim/items.ts';
+import { ITEM_HELP, ITEM_LABEL, ITEMS } from './sim/items.ts';
 import type { Kart } from './sim/kart.ts';
 import { SUNFLOWER, Track } from './sim/track.ts';
 import { type Entry, lapOf, World } from './sim/world.ts';
@@ -8,6 +8,7 @@ import { NetClient, type OnlineRace } from './net/client.ts';
 import { cleanName, type ServerMessage } from './net/protocol.ts';
 import { View } from './render/view.ts';
 import { $, clock, dot, hex, Hud } from './ui/hud.ts';
+import { ICONS } from './ui/icons.ts';
 import { onPause, readInput } from './ui/input.ts';
 
 const SERVER = (import.meta.env.VITE_SERVER_URL as string | undefined) ?? (import.meta.env.DEV || location.hostname === 'localhost' ? `ws://${location.hostname}:8787` : '');
@@ -16,7 +17,7 @@ const view = new View($<HTMLCanvasElement>('view'));
 const hud = new Hud();
 const sound = new Sound();
 
-interface Race { world: World; me: Kart; online: OnlineRace | null; lap: number; wrong: number; done: number }
+interface Race { world: World; me: Kart; online: OnlineRace | null; lap: number; wrong: number; done: number; alarm: number }
 let race: Race;
 let demo = true;
 let paused = false;
@@ -47,6 +48,14 @@ DRIVERS.forEach((d, i) => {
   label.append(input, card);
   $('drivers').append(label);
 });
+$('items').append(...ITEMS.map((item) => {
+  const li = document.createElement('li'), text = document.createElement('span'), name = document.createElement('b');
+  li.innerHTML = ICONS[item];
+  name.textContent = ITEM_LABEL[item];
+  text.append(name, `: ${ITEM_HELP[item]}`);
+  li.append(text);
+  return li;
+}));
 const save = () => localStorage.setItem('kart', JSON.stringify({ name: $<HTMLInputElement>('name').value, driver: pref.driver, assist: pref.assist, autogas: pref.autogas, level: String(pref.level) }));
 $('menu').addEventListener('change', save);
 
@@ -64,7 +73,7 @@ function begin(entries: Entry[], me: number, seed: number, online: boolean): voi
   const world = new World(track, entries, seed, { authority: !online, level: pref.level });
   const kart = world.karts[me]!;
   kart.assist = pref.assist;
-  race = { world, me: kart, online: online && net ? net.attach(world, kart) : null, lap: 1, wrong: 0, done: 0 };
+  race = { world, me: kart, online: online && net ? net.attach(world, kart) : null, lap: 1, wrong: 0, done: 0, alarm: 0 };
   demo = false;
   paused = false;
   view.load(world, kart);
@@ -87,7 +96,7 @@ function attract(): void {
   sound.stopRace();
   const world = new World(track, Array.from({ length: MAX_KARTS }, (_, i) => ({ name: '', driver: i % DRIVERS.length, control: 'bot' as const })), 11, { level: 1 });
   world.t = -1;
-  race = { world, me: world.karts[3]!, online: null, lap: 1, wrong: 0, done: 0 };
+  race = { world, me: world.karts[3]!, online: null, lap: 1, wrong: 0, done: 0, alarm: 0 };
   demo = true;
   paused = false;
   view.load(world, race.me);
@@ -244,6 +253,12 @@ function step(): void {
   race.wrong = against ? race.wrong + 1 : 0;
   if (race.wrong > 50) hud.note('Você está na contramão', 20);
   hud.update(world, me);
+  const threats = me.finish === null ? world.threats(me) : [];
+  hud.danger(threats);
+  // O alarme acelera conforme a distância diminui.
+  const near = threats[0];
+  if (!near) race.alarm = 0;
+  else if (--race.alarm <= 0) { sound.alarm(near.kind); race.alarm = Math.max(7, Math.min(40, near.gap / 25)); }
   if (me.finish !== null) {
     race.done++;
     if (race.done > 2.5 * FPS && race.done % 30 === 0) { results(); if ($('results').hidden) show('results'); }

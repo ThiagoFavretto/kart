@@ -136,7 +136,7 @@ export class OnlineRace {
       const o = p.things.find((x) => x.id === e.id) ?? e;
       return {
         ...e, x: o.x + (e.x - o.x) * mix, y: o.y + (e.y - o.y) * mix, z: o.z + (e.z - o.z) * mix,
-        owner: -1, speed: 0, age: 0, bounces: 0, target: -1, track: NO_TRACK,
+        owner: -1, speed: 0, age: 0, bounces: 0, track: NO_TRACK,
       };
     });
   }
@@ -161,6 +161,8 @@ export class OnlineRace {
     k.star = q.star ? 2 : 0;
     k.rocket = q.rocket ? 2 : 0;
     k.shrink = q.shrink ? 2 : 0;
+    k.plant = q.plant ? 2 : 0;
+    k.fire = q.fire ? 2 : 0;
     k.stop = q.stop ? 2 : 0;
     k.respawn = q.respawn ? 2 : 0;
     k.held = q.held;

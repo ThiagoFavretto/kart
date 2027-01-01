@@ -80,6 +80,11 @@ function items(k: Kart, world: World): void {
     return;
   }
   inp.item = false;
+  if (k.plant > 0) { inp.item = ahead(k, world, 110, 0.6); return; }
+  if (k.fire > 0) {
+    if (k.itemWait-- <= 0 && ahead(k, world, 500, 0.12)) { inp.item = true; k.itemWait = 15 + Math.floor(world.random() * 25); }
+    return;
+  }
   if (!slot || slot.roll > 0) { k.itemWait = 40 + Math.floor(world.random() * 160); return; }
   if (k.itemWait-- > 0 || k.stop > 0) return;
   const straight = Math.abs(bend(world.track, k.track.s, 700)) < 0.5;
@@ -87,6 +92,11 @@ function items(k: Kart, world: World): void {
   if (slot.item === 'wave' && !world.threatened(k) && world.random() < 0.998) return;
   inp.item = true;
   k.itemWait = HOLDABLE.has(slot.item) ? 90 + Math.floor(world.random() * 240) : 25;
+}
+
+/** Há alguém na mira, até essa distância e esse ângulo? */
+function ahead(k: Kart, world: World, far: number, angle: number): boolean {
+  return world.karts.some((o) => o !== k && Math.hypot(o.x - k.x, o.z - k.z) < far && Math.abs(wrapAngle(Math.atan2(o.x - k.x, o.z - k.z) - k.yaw)) < angle);
 }
 
 export function assistSteer(k: Kart, world: World): void {

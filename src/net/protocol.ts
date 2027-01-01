@@ -4,7 +4,7 @@ import { type ThingKind, THINGS, type GameEvent, type World } from '../sim/world
 import { wrapAngle } from '../sim/track.ts';
 
 /** Aumente ao mudar qualquer mensagem. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 export const SNAPSHOT_EVERY = 3;
 export const NAME_MAX = 14;
 
@@ -24,15 +24,15 @@ export type ServerMessage =
 
 export interface KartState {
   x: number; y: number; z: number; yaw: number; speed: number;
-  drift: number; stage: number; boost: boolean; star: boolean; rocket: boolean; shrink: boolean; stop: boolean; item: boolean; back: boolean; respawn: boolean;
+  drift: number; stage: number; boost: boolean; star: boolean; rocket: boolean; shrink: boolean; stop: boolean; item: boolean; back: boolean; respawn: boolean; plant: boolean; fire: boolean;
 }
 export interface SnapKart extends KartState { coins: number; slots: (Slot | null)[]; held: Item | null; place: number; uses: number; prog: number; finish: number | null }
-export interface SnapThing { id: number; kind: ThingKind; x: number; y: number; z: number; dir: number }
+export interface SnapThing { id: number; kind: ThingKind; x: number; y: number; z: number; dir: number; target: number }
 export interface Snapshot { t: number; karts: SnapKart[]; things: SnapThing[]; boxes: boolean[]; coins: boolean[] }
 
 const STATE_BYTES = 18;
 const KART_BYTES = STATE_BYTES + 14;
-const THING_BYTES = 17;
+const THING_BYTES = 16;
 const angle = (a: number) => Math.round((wrapAngle(a) / Math.PI) * 32767);
 
 function writeState(v: DataView, o: number, k: Kart, item: boolean): void {
@@ -40,14 +40,14 @@ function writeState(v: DataView, o: number, k: Kart, item: boolean): void {
   v.setInt16(o + 8, clamp16(k.y * 20));
   v.setInt16(o + 10, angle(k.yaw));
   v.setInt16(o + 12, clamp16(k.speed * 1000));
-  v.setUint8(o + 14, (k.drift + 1) | (turboStage(k) << 2));
+  v.setUint8(o + 14, (k.drift + 1) | (turboStage(k) << 2) | (k.plant > 0 ? 16 : 0) | (k.fire > 0 ? 32 : 0));
   v.setUint8(o + 15, bits(k.boost > 0, k.star > 0, k.rocket > 0, k.shrink > 0, k.stop > 0, item, k.input.back, k.respawn > 0));
 }
 function readState(v: DataView, o: number): KartState {
   const d = v.getUint8(o + 14), f = v.getUint8(o + 15);
   return {
     x: v.getFloat32(o), z: v.getFloat32(o + 4), y: v.getInt16(o + 8) / 20, yaw: (v.getInt16(o + 10) / 32767) * Math.PI, speed: v.getInt16(o + 12) / 1000,
-    drift: (d & 3) - 1, stage: (d >> 2) & 3,
+    drift: (d & 3) - 1, stage: (d >> 2) & 3, plant: !!(d & 16), fire: !!(d & 32),
     boost: !!(f & 1), star: !!(f & 2), rocket: !!(f & 4), shrink: !!(f & 8), stop: !!(f & 16), item: !!(f & 32), back: !!(f & 64), respawn: !!(f & 128),
   };
 }
@@ -84,7 +84,7 @@ export function encodeSnapshot(w: World): ArrayBuffer {
   }
   for (const e of w.things) {
     v.setUint16(o, e.id & 65535); v.setUint8(o + 2, THINGS.indexOf(e.kind));
-    v.setFloat32(o + 3, e.x); v.setFloat32(o + 7, e.z); v.setInt16(o + 11, clamp16(e.y * 20)); v.setInt16(o + 13, angle(e.dir));
+    v.setFloat32(o + 3, e.x); v.setFloat32(o + 7, e.z); v.setInt16(o + 11, clamp16(e.y * 20)); v.setInt16(o + 13, angle(e.dir)); v.setUint8(o + 15, e.target + 1);
     o += THING_BYTES;
   }
   w.boxes.forEach((x, i) => { if (x <= 0) v.setUint8(o + (i >> 3), v.getUint8(o + (i >> 3)) | (1 << (i & 7))); });
@@ -110,7 +110,7 @@ export function decodeSnapshot(b: ArrayBuffer): Snapshot {
     karts.push({ ...readState(v, o), coins: cp & 15, place: cp >> 4, uses, slots, held, prog: v.getFloat32(p), finish: fin < 0 ? null : fin });
   }
   for (let i = 0; i < nt; i++, o += THING_BYTES) {
-    things.push({ id: v.getUint16(o), kind: THINGS[v.getUint8(o + 2)]!, x: v.getFloat32(o + 3), z: v.getFloat32(o + 7), y: v.getInt16(o + 11) / 20, dir: (v.getInt16(o + 13) / 32767) * Math.PI });
+    things.push({ id: v.getUint16(o), kind: THINGS[v.getUint8(o + 2)]!, x: v.getFloat32(o + 3), z: v.getFloat32(o + 7), y: v.getInt16(o + 11) / 20, dir: (v.getInt16(o + 13) / 32767) * Math.PI, target: v.getUint8(o + 15) - 1 });
   }
   const flags = (n: number) => {
     const out = Array.from({ length: n }, (_, i) => !!(v.getUint8(o + (i >> 3)) & (1 << (i & 7))));

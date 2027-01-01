@@ -162,23 +162,55 @@ export function thingModel(kind: ThingKind): THREE.Group {
       break;
     }
     case 'disc': case 'hunter': {
-      const c = kind === 'disc' ? 0x2ec4b6 : 0xff3b3b;
-      g.add(part(new THREE.CylinderGeometry(0.58, 0.58, 0.2, 24), paint(c, 0.3), 0, 0.4, 0), part(new THREE.TorusGeometry(0.58, 0.1, 10, 28).rotateX(Math.PI / 2), paint(0xffffff, 0.3), 0, 0.4, 0));
-      // O caçador tem mira pontuda, para distinguir sem depender da cor.
-      if (kind === 'hunter') for (let i = 0; i < 3; i++) { const a = (i * Math.PI * 2) / 3; g.add(part(new THREE.ConeGeometry(0.16, 0.45, 10).rotateX(Math.PI / 2), ink, Math.sin(a) * 0.75, 0.4, Math.cos(a) * 0.75, 0, a)); }
-      else g.add(part(ball(0.2), ink, 0, 0.5, 0));
+      const [c, plate] = kind === 'disc' ? [0x2fb344, 0x1b7f2c] : [0xe5262b, 0xa5141c];
+      g.add(part(new THREE.SphereGeometry(0.6, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.95, 1), paint(c, 0.25), 0, 0.3, 0));
+      g.add(part(new THREE.TorusGeometry(0.6, 0.13, 10, 28).rotateX(Math.PI / 2), paint(0xfff3d6, 0.4), 0, 0.3, 0));
+      g.add(part(new THREE.CylinderGeometry(0.2, 0.26, 0.06, 6), paint(plate, 0.3), 0, 0.85, 0));
+      for (let i = 0; i < 6; i++) g.add(part(new THREE.CylinderGeometry(0.14, 0.17, 0.05, 6).rotateX(0.95).translate(0, 0.62, 0.45).rotateY((i * Math.PI) / 3), paint(plate, 0.3)));
+      // O vermelho tem ponta em cima, para distinguir sem depender da cor.
+      if (kind === 'hunter') g.add(part(new THREE.ConeGeometry(0.13, 0.35, 10), ink, 0, 1.05, 0));
+      break;
+    }
+    case 'fire': {
+      g.add(part(ball(0.34), new THREE.MeshBasicMaterial({ color: 0xffd60a }), 0, 0.5, 0));
+      g.add(part(ball(0.46), new THREE.MeshBasicMaterial({ color: 0xff5a00, transparent: true, opacity: 0.65, depthWrite: false }), 0, 0.5, 0));
+      g.add(part(new THREE.ConeGeometry(0.34, 0.9, 12).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff7b00, transparent: true, opacity: 0.6, depthWrite: false }), 0, 0.5, -0.6));
       break;
     }
     case 'bomb':
       g.add(part(ball(0.55), ink, 0, 0.55, 0), part(new THREE.CylinderGeometry(0.15, 0.15, 0.2, 12), paint(0xb8c0cc, 0.3, 0.7), 0, 1.12, 0), part(ball(0.13), new THREE.MeshBasicMaterial({ color: 0xff7b00 }), 0.08, 1.35, 0));
       break;
     case 'wasp':
-      for (let i = 0; i < 4; i++) g.add(part(ball(0.46 - i * 0.06).scale(1, 1, 0.55), i % 2 ? ink : paint(0xffd60a, 0.4), 0, 0.5, 0.4 - i * 0.32));
+      for (let i = 0; i < 4; i++) g.add(part(ball(0.46 - i * 0.06).scale(1, 1, 0.55), i % 2 ? ink : paint(0x2f7bff, 0.35), 0, 0.5, 0.4 - i * 0.32));
       g.add(part(new THREE.ConeGeometry(0.1, 0.45, 10).rotateX(-Math.PI / 2), ink, 0, 0.5, -0.95));
       for (const s of [-1, 1]) g.add(part(ball(0.5).scale(1, 0.06, 0.5), new THREE.MeshStandardMaterial({ color: 0xcaf0f8, transparent: true, opacity: 0.7 }), s * 0.6, 0.95, 0, 0, 0, s * 0.35));
       break;
   }
   return g;
+}
+
+/** Planta do nariz do kart: caule, folhas e duas mandíbulas que abrem e fecham. Dioneia própria. */
+export function plantModel(): { root: THREE.Group; head: THREE.Group; upper: THREE.Group; lower: THREE.Group } {
+  const root = new THREE.Group(), head = new THREE.Group(), upper = new THREE.Group(), lower = new THREE.Group();
+  const green = paint(0x49b649, 0.5), lime = paint(0x7ed957, 0.45), pink = paint(0xc2287a, 0.5), tooth = paint(0xfffbe6, 0.3);
+  root.add(part(new THREE.CylinderGeometry(0.09, 0.13, 0.75, 10), green, 0, 0.3, -0.1, 0.35));
+  for (const s of [-1, 1]) root.add(part(ball(0.3).scale(1, 0.18, 0.5), green, s * 0.32, 0.1, -0.1, 0, 0, s * 0.35));
+  for (const [jaw, up] of [[upper, 1], [lower, -1]] as const) {
+    jaw.add(part(new THREE.SphereGeometry(0.46, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.62 * up, 1), jawSide(up, lime), 0, 0, 0.42));
+    jaw.add(part(new THREE.CircleGeometry(0.43, 22).rotateX((Math.PI / 2) * up), pink, 0, 0.01 * up, 0.42));
+    for (let i = -3; i <= 3; i++) jaw.add(part(new THREE.ConeGeometry(0.05, 0.2, 7).rotateX(up > 0 ? Math.PI : 0), tooth, Math.sin(i * 0.42) * 0.41, -0.09 * up, 0.42 + Math.cos(i * 0.42) * 0.41));
+    head.add(jaw);
+  }
+  head.position.set(0, 0.72, 0.05);
+  root.add(head);
+  return { root, head, upper, lower };
+}
+// Escala negativa vira as faces; o material dos dois lados evita o buraco.
+function jawSide(up: number, mat: THREE.MeshStandardMaterial): THREE.Material {
+  if (up > 0) return mat;
+  const m = mat.clone();
+  m.side = THREE.DoubleSide;
+  return m;
 }
 
 /** Junta peças de um enfeite em uma geometria colorida por vértice, para desenhar muitas cópias de uma vez. */

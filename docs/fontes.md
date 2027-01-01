@@ -28,5 +28,11 @@ Consultadas em 01/01/2027. Confiança: **A** = fabricante ou documentação ofic
 | F22 | [Kenney Car Kit](https://kenney.nl/assets/car-kit), [Racing Kit](https://kenney.nl/assets/racing-kit) | A | modelos CC0, opção para trocar a arte |
 | F23 | [Mario Wiki: Moo Moo Meadows](https://www.mariowiki.com/Wii_Moo_Moo_Meadows) | B | fluxo que inspirou a pista Vale dos Girassóis; o traçado é próprio |
 | F24 | [Render: tráfego de saída](https://render.com/docs/outbound-bandwidth) | A | 5 GB/mês no plano Hobby; passando disso, US$ 0,15 por GB se houver cartão cadastrado |
+| F25 | [Mario Wiki: Flor de Fogo](https://www.mariowiki.com/Fire_Flower) | B | até dez bolas em dez segundos no Mario Kart 7; no 8, funciona de modo parecido, com medidor de tempo |
+| F26 | [Mario Wiki: Planta Piranha](https://www.mariowiki.com/Piranha_Plant) | B | morde sozinha de tempos em tempos ou pelo botão, gasta tempo a cada mordida, dá impulso, come itens, moedas e pilotos à frente |
+| F27 | [Mario Wiki: Casco Vermelho](https://www.mariowiki.com/Red_Shell) | B | no Deluxe, fica mais lento ao travar no alvo; em 200cc dá para escapar com impulso |
+| F28 | [GIGAZINE: velocidade das classes](https://gigazine.net/gsc_news/en/20250603-mario-kart-cc/) | C | medição de fã: 200cc é cerca de 1,5 vez o 150cc |
+
+Velocidade dos cascos em número: procurada em 01/01/2027 na Mario Wiki, no wiki de modificação do MK8 e em planilhas da comunidade, sem resultado. O aviso de casco do MK8 também não tem descrição escrita em fonte que abriu.
 
 Não abriram para leitura automática em 01/01/2027: Reddit, Nintendo Life, Kotaku, Prima Games e TV Tropes. A busca por discussões de jogadores rendeu só F11, F12 e F13, então essa parte da pesquisa está rasa.

@@ -1,7 +1,7 @@
-import { DRIVERS, FPS, LAPS, STAR_POWER } from '../sim/constants.ts';
-import { ITEMS } from '../sim/items.ts';
+import { DRIVERS, FIRE_FRAMES, FPS, GOLD_FRAMES, LAPS, PLANT, STAR_FRAMES, STAR_POWER } from '../sim/constants.ts';
+import { ITEM_LABEL, ITEMS } from '../sim/items.ts';
 import type { Kart } from '../sim/kart.ts';
-import { lapOf, type World } from '../sim/world.ts';
+import { lapOf, type Threat, type World } from '../sim/world.ts';
 import { ICONS } from './icons.ts';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -22,6 +22,7 @@ export class Hud {
   load(world: World): void {
     this.last.clear();
     $('big').textContent = $('note').textContent = '';
+    $('danger').replaceChildren();
     const xs = world.track.samples.map((s) => s.x), zs = world.track.samples.map((s) => s.z);
     const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
     const k = 312 / Math.max(x1 - x0, z1 - z0);
@@ -70,8 +71,36 @@ export class Hud {
       });
     });
     this.set('speed', me.boost > 0 || me.rocket > 0 || (me.star > 0 && STAR_POWER > 1) ? '1' : '0', (v) => { $('speed').style.opacity = v; });
+    const on = me.plant > 0 ? 'plant' : me.fire > 0 ? 'fire' : me.gold > 0 ? 'gold' : me.star > 0 ? 'star' : null;
+    this.set('active', on ? on + (on === 'fire' ? me.shots : '') : '', () => {
+      $('active').hidden = !on;
+      $('active').innerHTML = on ? ICONS[on] + (on === 'fire' ? `<em>${me.shots}</em>` : '') : '';
+    });
+    if (on) $('active').style.setProperty('--left', String(me[on] / { plant: PLANT.frames, fire: FIRE_FRAMES, gold: GOLD_FRAMES, star: STAR_FRAMES }[on]));
     if (this.frame % 6 === 0) this.order(world, me);
     if (this.frame % 2 === 0) this.map(world, me);
+  }
+
+  /** Mostra quem persegue o jogador: lado, distância e tipo. */
+  danger(list: Threat[]): void {
+    const box = $('danger');
+    this.set('danger', list.map((t) => t.kind).join(), () => {
+      box.replaceChildren(...list.map((t) => {
+        const el = document.createElement('div'), name = document.createElement('b'), icon = document.createElement('span');
+        el.className = 'alert';
+        el.style.setProperty('--hue', t.kind === 'wasp' ? '#1f5fd6' : '#e5262b');
+        name.textContent = `${ITEM_LABEL[t.kind]} atrás!`;
+        icon.innerHTML = ICONS[t.kind];
+        el.append(icon, name);
+        return el;
+      }));
+    });
+    list.forEach((t, i) => {
+      const s = (box.children[i] as HTMLElement).style, near = 1 - Math.min(1, t.gap / 1500);
+      s.setProperty('--side', t.side.toFixed(2));
+      s.setProperty('--size', (0.75 + near * 0.5).toFixed(2));
+      s.setProperty('--beat', t.gap < 350 ? '0.09s' : t.gap < 900 ? '0.2s' : '0.4s');
+    });
   }
 
   private order(world: World, me: Kart): void {
@@ -105,8 +134,8 @@ export class Hud {
     c.fillStyle = '#ff7a1a';
     const [fx, fy] = this.at(s.x, s.z);
     c.fillRect(fx - 3, fy - 10, 6, 20);
-    for (const e of world.things) if (e.kind === 'wasp') spot(e.x, e.z, 8, '#ffd60a', '#14233f');
     for (const k of world.karts) if (k !== me) spot(k.x, k.z, 8, hex(DRIVERS[k.driver]!.color), '#14233f');
+    for (const e of world.things) if (e.kind === 'wasp' || (e.kind === 'hunter' && e.target === me.id)) spot(e.x, e.z, 9, e.kind === 'wasp' ? '#2f7bff' : '#e5262b', '#fff');
     spot(me.x, me.z, 12, hex(DRIVERS[me.driver]!.color), '#ff7a1a');
   }
 }

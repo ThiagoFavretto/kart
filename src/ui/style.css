@@ -81,3 +81,17 @@ dd { margin: 0; }
 @keyframes pop { from { scale: 1.6; opacity: 0; } }
 @media (max-height: 620px) { #order { display: none; } #place b { font-size: 84px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+
+#items { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+#items li { display: grid; grid-template-columns: 34px 1fr; gap: 10px; align-items: center; }
+#items svg { width: 34px; height: 34px; }
+#active { --left: 1; width: 62px; height: 62px; border-radius: 50%; padding: 6px; background: conic-gradient(var(--sun) calc(var(--left) * 1turn), rgb(20 35 63 / .5) 0); position: relative; }
+#active svg { width: 50px; height: 50px; padding: 7px; border-radius: 50%; background: #2b3f66; }
+#active em { position: absolute; right: -4px; bottom: -6px; font-size: 22px; }
+/* Aviso de perseguição: fica embaixo, no lado por onde o casco vem, e cresce ao chegar perto. */
+#danger { inset: 0; }
+.alert { position: absolute; bottom: 14px; left: calc(50% + var(--side) * 24vw); translate: -50% 0; scale: var(--size); transform-origin: 50% 100%; display: grid; justify-items: center; gap: 2px; }
+.alert span { width: 84px; height: 84px; padding: 12px; border-radius: 50%; background: #fff; border: 7px solid var(--hue); animation: pulse var(--beat) infinite alternate ease-in-out; }
+.alert svg { width: 100%; height: 100%; }
+.alert b { order: -1; font-size: 15px; padding: 2px 10px; border-radius: 8px; background: var(--hue); text-shadow: none; white-space: nowrap; }
+@keyframes pulse { to { box-shadow: 0 0 0 12px color-mix(in srgb, var(--hue) 45%, transparent); } }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cleanName, decodeSnapshot, decodeState, encodeSnapshot, encodeState, type ServerMessage } from '../../src/net/protocol.ts';
+import { type NetClient, OnlineRace } from '../../src/net/client.ts';
 import { SUNFLOWER, Track } from '../../src/sim/track.ts';
 import { World } from '../../src/sim/world.ts';
 import { type Player, Room } from '../../server/room.ts';
@@ -16,6 +17,8 @@ it('estado geral vai e volta', () => {
   for (let i = 0; i < 2200; i++) w.step();
   w.karts[4]!.slots = [{ item: 'turbo3', n: 2, roll: 0 }, { item: 'coin', n: 1, roll: 90 }];
   w.boxes[3] = 10;
+  Object.assign(w.karts[2]!, { plant: 50, fire: 0 });
+  w.karts[3]!.fire = 50;
   const s = decodeSnapshot(encodeSnapshot(w));
   expect(s.t).toBe(w.t);
   s.karts.forEach((q, i) => {
@@ -26,7 +29,25 @@ it('estado geral vai e volta', () => {
   });
   expect(s.karts[4]!.slots).toEqual(w.karts[4]!.slots);
   expect(s.boxes).toEqual(w.boxes.map((b) => b <= 0));
-  expect(s.things.map((e) => e.kind)).toEqual(w.things.map((e) => e.kind));
+  expect(s.things.map((e) => [e.kind, e.target])).toEqual(w.things.map((e) => [e.kind, e.target]));
+  expect(s.karts.map((q) => [q.plant, q.fire])).toEqual(w.karts.map((k) => [k.plant > 0, k.fire > 0]));
+});
+
+it('online, o jogador recebe o aviso de casco e vê a planta dos outros', () => {
+  const entries = [0, 1, 2].map((i) => ({ name: '', driver: i, control: 'remote' as const }));
+  const server = new World(track, entries, 3), local = new World(track, entries.map((e, i) => ({ ...e, control: i ? 'remote' as const : 'human' as const })), 3, { authority: false });
+  server.t = 1;
+  server.step();
+  const a = server.karts[1]!;
+  a.slots[0] = { item: 'hunter', n: 1, roll: 0 };
+  a.input.item = true; server.step(); a.input.item = false; server.step();
+  expect(server.things[0]!.target).toBe(0);
+  server.karts[2]!.plant = 90;
+  const race = new OnlineRace({ sendState() {} } as unknown as NetClient, local, local.karts[0]!);
+  race.push(decodeSnapshot(encodeSnapshot(server)));
+  race.before();
+  expect(local.threats(local.karts[0]!)).toMatchObject([{ kind: 'hunter' }]);
+  expect(local.karts[2]!.plant).toBeGreaterThan(0);
 });
 
 describe('mensagens ruins', () => {
