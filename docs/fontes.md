@@ -36,6 +36,17 @@ Consultadas em 01/01/2027. Confiança: **A** = fabricante ou documentação ofic
 | F30 | [BeamNG: ajuste de motor](https://documentation.beamng.com/modding/vehicle/sections/sounds/engine_audio/) | A | volume e timbre do motor mudam com a carga do acelerador |
 | F31 | [A Sound Effect: imersão](https://www.asoundeffect.com/game-audio-immersion/) | B | repetição cansa; camadas separadas reduzem o problema |
 | F32 | [Splice: áudio do Mario Kart 8](https://splice.com/blog/mario-kart-8-game-audio-fantastic/) | B | o tom do motor acompanha a aceleração; o impulso tem som próprio |
+| F33 | [Mario Wiki: Casco Verde](https://www.mariowiki.com/Green_Shell) | B | existe simples e triplo; o triplo gira em volta do kart, protege e atinge quem encosta |
+| F34 | [Mario Wiki: Cascos Verdes Triplos](https://www.mariowiki.com/Triple_Green_Shells) | B | giram, são lançados um a um, bloqueiam itens; iguais no 8 Deluxe |
+| F35 | [Mario Wiki: Cogumelos Triplos](https://www.mariowiki.com/Triple_Mushrooms) | B | no 8 giram em volta do kart; quem bate no kart recebe o impulso |
+| F36 | [Mario Wiki: Bananas Triplas](https://www.mariowiki.com/Triple_Bananas) | B | no 8 giram em volta, em vez de ficar em fila atrás |
+| F37 | [Mario Wiki: Lula](https://www.mariowiki.com/Blooper) | B | no 8 a tinta também deixa a direção escorregadia; impulso e água limpam |
+| F38 | [Mario Wiki: Fantasma](https://www.mariowiki.com/Boo) | B | no 8 Deluxe rouba de um adversário à frente sorteado; em 1º dá cogumelo; um por vez; não rouba oito, planta nem foguete; item vem inteiro; grama não freia; cerca de 5 s no Super Circuit |
+| F39 | [Mario Wiki: Flor Bumerangue](https://www.mariowiki.com/Boomerang_Flower) | B | até três lançamentos, acerta na ida e na volta, espaço do item fica livre enquanto voa |
+| F40 | [Mario Wiki: Oito Maluco](https://www.mariowiki.com/Crazy_Eight) | B | conteúdo dos oito; usa o que está mais à frente; quem encosta sofre o efeito |
+| F41 | [Mario Wiki: dirigir debaixo d'água](https://www.mariowiki.com/Underwater_driving) | B | muda velocidade, curva e derrapagem; hélice atrás; cancela a asa |
+| F42 | [Mario Wiki: Asa](https://www.mariowiki.com/Glider) | B | abre sozinha na rampa de voo; no 8 não dá para recolher |
+| F43 | Mario Wiki, páginas de pistas: [Water Park](https://www.mariowiki.com/Water_Park), [Shy Guy Falls](https://www.mariowiki.com/Shy_Guy_Falls), [Sunshine Airport](https://www.mariowiki.com/Sunshine_Airport), [Dolphin Shoals](https://www.mariowiki.com/Dolphin_Shoals), [Cloudtop Cruise](https://www.mariowiki.com/Cloudtop_Cruise), [Thwomp Ruins](https://www.mariowiki.com/Thwomp_Ruins), [Mount Wario](https://www.mariowiki.com/Mount_Wario), [Dragon Driftway](https://www.mariowiki.com/Dragon_Driftway), [Wild Woods](https://www.mariowiki.com/Wild_Woods) | B | sequência de trechos de cada pista |
 
 F29 a F32 foram lidas pelo resumo da busca, não pela página inteira.
 

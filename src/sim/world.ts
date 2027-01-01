@@ -35,17 +35,21 @@ export class World {
   readonly lapSeed: number;
   /** Falso no navegador durante a corrida online: itens, golpes e moedas vêm do servidor. */
   readonly authority: boolean;
+  /** Modo de testes: a corrida não acaba, e a Vespa persegue `mark` em vez do líder. */
+  readonly endless: boolean;
+  mark: Kart | null = null;
   private seed: number;
   private nextThing = 1;
   private rareLock = 20 * C.FPS;
   private firstFinish: number | null = null;
   private readonly hitInfo: { item?: Item; hit?: C.HitKind } = {};
 
-  constructor(track: Track, entries: Entry[], seed = 1, options: { authority?: boolean; level?: number } = {}) {
+  constructor(track: Track, entries: Entry[], seed = 1, options: { authority?: boolean; level?: number; endless?: boolean } = {}) {
     this.track = track;
     this.seed = seed >>> 0 || 1;
     this.lapSeed = seed % 3;
     this.authority = options.authority ?? true;
+    this.endless = options.endless ?? false;
     this.karts = entries.map((e, i) => createKart(i, e.name, e.driver, e.control, track));
     for (const k of this.karts) {
       k.lane = this.random() * 2 - 1;
@@ -262,11 +266,18 @@ export class World {
     const dir = back ? k.yaw + Math.PI : k.yaw;
     const reach = kind === 'bomb' && !back ? 260 : 48;
     const x = k.x + Math.sin(dir) * reach, z = k.z + Math.cos(dir) * reach;
-    const track = this.track.project(x, z, k.track.i, { ...k.track }, 10);
-    const speed = kind === 'oil' || kind === 'bomb' ? 0 : C.SHOT[kind];
     const target = kind === 'hunter' && !back ? (this.karts.find((o) => o.place === k.place - 1)?.id ?? -1) : -1;
-    this.things.push({ id: this.nextThing++, kind, owner: k.id, x, y: track.y, z, dir, speed, track, age: 0, bounces: 0, target });
+    this.add(kind, { x, z, i: k.track.i, dir, owner: k.id, target });
+  }
+  /** Põe um objeto na pista; `i` é o trecho onde procurar a altura do chão. */
+  add(kind: ThingKind, at: { x: number; z: number; i: number; dir: number; owner: number; target: number }): Thing {
+    const { x, z, dir, owner, target } = at;
+    const track = this.track.project(x, z, at.i, { i: at.i, s: 0, d: 0, y: 0, w: 0, fall: false }, 10);
+    const speed = kind === 'oil' || kind === 'bomb' ? 0 : C.SHOT[kind];
+    const e: Thing = { id: this.nextThing++, kind, owner, x, y: track.y, z, dir, speed, track, age: 0, bounces: 0, target };
+    this.things.push(e);
     if (this.things.length > 60) this.things.shift();
+    return e;
   }
 
   /** Há algo perigoso chegando perto? */
@@ -361,7 +372,7 @@ export class World {
   }
 
   private stepWasp(e: Thing): boolean {
-    const lead = this.karts.find((k) => k.place === 1 + this.karts.filter((o) => o.finish !== null).length);
+    const lead = this.mark ?? this.karts.find((k) => k.place === 1 + this.karts.filter((o) => o.finish !== null).length);
     if (!lead || e.age > 1800) return false;
     e.target = lead.id;
     const gap = Math.hypot(lead.x - e.x, lead.z - e.z);
@@ -377,6 +388,7 @@ export class World {
     e.bounces++;
     if (e.bounces < 50) return true;
     this.explode(e);
+    this.mark = null;
     return false;
   }
 
@@ -388,7 +400,7 @@ export class World {
   private rank(): void {
     const goal = C.LAPS * this.track.length;
     for (const k of this.karts) {
-      if (k.finish === null && k.prog >= goal) {
+      if (k.finish === null && k.prog >= goal && !this.endless) {
         k.finish = this.t;
         this.firstFinish ??= this.t;
         this.emit('finish', k);

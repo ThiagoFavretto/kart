@@ -1,6 +1,7 @@
 // Joga no Chrome de verdade: dirige pelo teclado, termina uma corrida e corre online com dois navegadores.
 // Uso: npm run build && npm run e2e. As capturas ficam em tests/e2e/out/.
 import assert from 'node:assert/strict';
+import { ITEMS } from '../../src/sim/items.ts';
 import { info, launch, open, OUT, serve, URL_SITE } from './lib.mjs';
 
 const say = (s) => console.log(s);
@@ -100,7 +101,7 @@ async function items(browser) {
   const { page, errors } = await open(browser);
   await page.click('#menu details:last-of-type summary');
   await shot(page, 'menu-itens');
-  assert.equal(await page.locator('#items li').count(), 15);
+  assert.equal(await page.locator('#items li').count(), ITEMS.length);
   await page.click('#menu details:has(.volumes) summary');
   await page.locator('#menu .volumes input').first().fill('30');
   assert.equal(await page.locator('#pause .volumes input').first().inputValue(), '30');
@@ -154,6 +155,53 @@ async function items(browser) {
   assert.deepEqual(errors, []);
   await page.close();
   say('ok itens: aviso vermelho e azul, planta, bola de fogo');
+}
+
+/** Modo de testes: recebe cada poder pelo painel, usa com a tecla e confere que aconteceu algo. */
+async function testes(browser) {
+  const { page, errors } = await open(browser);
+  await page.click('#tests');
+  await until(page, () => !window.__kart.demo && window.__kart.race.world.t > 3);
+  await page.evaluate(() => {
+    window.__log = [];
+    const { view } = window.__kart, old = view.event.bind(view);
+    view.event = (e) => { if (e.kart === window.__kart.race.me.id) window.__log.push(e.type + ':' + (e.item ?? e.hit ?? '')); old(e); };
+  });
+  const list = page.locator('#test-items button'), total = await list.count();
+  assert.equal(total, ITEMS.length);
+  for (let i = 0; i < total; i++) {
+    await page.evaluate(() => { window.__log.length = 0; });
+    await list.nth(i).click();
+    await until(page, (item) => window.__kart.race.me.slots[0]?.item === item, ITEMS[i], 3000);
+    await page.waitForTimeout(120);
+    await page.keyboard.down('KeyE');
+    await page.waitForTimeout(260);
+    await shot(page, `poder-${ITEMS[i]}`);
+    await page.keyboard.up('KeyE');
+    await until(page, () => window.__log.some((e) => /use|throw|bite|deploy/.test(e)), null, 3000);
+  }
+  // Repetir devolve o último poder.
+  await list.nth(ITEMS.indexOf('turbo')).click();
+  await page.keyboard.press('KeyE');
+  await until(page, () => window.__log.includes('use:turbo'));
+  await until(page, () => window.__kart.race.me.slots[0]?.item === 'turbo', null, 4000);
+  // Receber: o aviso aparece e o golpe chega.
+  for (const kind of ['hunter', 'wasp']) {
+    await page.evaluate(() => { window.__log.length = 0; Object.assign(window.__kart.race.me, { star: 0, safe: 0 }); });
+    await page.locator('#test-in button').nth(kind === 'wasp' ? 1 : 0).click();
+    await page.waitForSelector('.alert');
+    await until(page, () => window.__log.some((e) => e.startsWith('hit')), null, 9000);
+    await until(page, () => window.__kart.race.me.safe === 0, null, 6000);
+  }
+  await page.keyboard.press('KeyT');
+  assert.equal(await page.isVisible('#test-body'), false);
+  await page.keyboard.press('KeyT');
+  await page.selectOption('#test-rivals', 'correndo');
+  await until(page, () => window.__kart.race.world.karts[0].speed > 3);
+  await shot(page, 'testes-correndo');
+  assert.deepEqual(errors, []);
+  await page.close();
+  say(`ok modo de testes: ${total} poderes entregues e usados, repetir, receber, recolher`);
 }
 
 async function solo(browser) {
@@ -258,7 +306,7 @@ async function server(browser) {
 const stop = await serve();
 const browser = await launch();
 try {
-  const jobs = { controls, items, solo, online, server };
+  const jobs = { controls, testes, items, solo, online, server };
   // Os controles dependem do tempo das teclas: rodam sozinhos, antes dos outros.
   // Sem argumento, joga o resto ao mesmo tempo; com argumentos, só os roteiros pedidos.
   const names = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(jobs);

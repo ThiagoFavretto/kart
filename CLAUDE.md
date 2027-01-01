@@ -7,6 +7,7 @@ Jogo de kart com itens, no navegador, para PC, com corrida online entre amigos. 
 - Verificação completa: `npm run check`. Um teste: `npx vitest run tests/unit/kart.test.ts`
 - Modelos 3D (só ao mudar `tools/arte`): `npm run arte`
 - Teste jogando no Chrome: `npm run build` e `npm run e2e`
+- Modo de testes: botão no menu; entrega qualquer item. Item novo em `ITEMS` já aparece lá.
 
 ## Processo
 Pesquisa, mecânicas, planejamento, specs, desenvolvimento, teste de código, teste jogando. Cada etapa tem uma skill em `.claude/skills`.

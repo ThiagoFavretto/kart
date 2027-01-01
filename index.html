@@ -24,6 +24,17 @@
   <div id="speed"></div>
 </div>
 
+<aside id="test" aria-label="Modo de testes" hidden>
+  <button id="test-toggle">Esconder (T)</button>
+  <div id="test-body">
+    <div id="test-items"></div>
+    <p id="test-help" role="status"></p>
+    <label><input type="checkbox" id="test-repeat" checked> Repetir ao gastar</label>
+    <label>Adversários <select id="test-rivals"><option value="parados">Parados, como alvos</option><option value="correndo">Correndo</option></select></label>
+    <div id="test-in"><span>Lançar em mim:</span></div>
+  </div>
+</aside>
+
 <main id="menu" class="screen">
   <section class="panel">
     <h1>Kart</h1>
@@ -37,6 +48,7 @@
       </label>
     </div>
     <button id="solo" class="main">Correr contra o computador</button>
+    <button id="tests">Modo de testes: experimentar os poderes</button>
     <div class="online">
       <button id="create">Criar sala online</button>
       <form id="join"><input id="code" maxlength="4" placeholder="Código" aria-label="Código da sala" autocomplete="off" spellcheck="false"><button>Entrar</button></form>

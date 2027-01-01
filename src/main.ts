@@ -11,17 +11,20 @@ import { $, clock, dot, hex, Hud } from './ui/hud.ts';
 import { retratos } from './render/art/retratos.ts';
 import { FACES, ICONS, usePhotos } from './ui/icons.ts';
 import { onPause, readInput } from './ui/input.ts';
+import { TestPanel } from './ui/testes.ts';
 
 const SERVER = (import.meta.env.VITE_SERVER_URL as string | undefined) ?? (import.meta.env.DEV || location.hostname === 'localhost' ? `ws://${location.hostname}:8787` : '');
 const track = new Track(SUNFLOWER);
 const view = new View($<HTMLCanvasElement>('view'));
 usePhotos(retratos());
 const hud = new Hud();
+const test = new TestPanel();
 const sound = new Sound();
 
 interface Race { world: World; me: Kart; online: OnlineRace | null; lap: number; wrong: number; done: number; alarm: number }
 let race: Race;
 let demo = true;
+let testing = false;
 let paused = false;
 let net: NetClient | null = null;
 let lobby: Extract<ServerMessage, { t: 'lobby' }> | null = null;
@@ -73,8 +76,11 @@ function show(s: Screen): void {
 }
 const status = (text: string) => { $('status').textContent = text; };
 
-function begin(entries: Entry[], me: number, seed: number, online: boolean): void {
-  const world = new World(track, entries, seed, { authority: !online, level: pref.level });
+function begin(entries: Entry[], me: number, seed: number, online: boolean, testes = false): void {
+  const world = new World(track, entries, seed, { authority: !online, level: pref.level, endless: testes });
+  testing = testes;
+  // Sem contagem: o teste começa andando.
+  if (testes) world.t = -1;
   const kart = world.karts[me]!;
   kart.assist = pref.assist;
   race = { world, me: kart, online: online && net ? net.attach(world, kart) : null, lap: 1, wrong: 0, done: 0, alarm: 0 };
@@ -82,17 +88,18 @@ function begin(entries: Entry[], me: number, seed: number, online: boolean): voi
   paused = false;
   view.load(world, kart);
   hud.load(world);
+  test.start(testes ? world : null, kart);
   sound.startRace(kart);
   show(null);
   (document.activeElement as HTMLElement | null)?.blur();
 }
 
-function solo(): void {
+function solo(testes = false): void {
   const bots: Entry[] = Array.from({ length: MAX_KARTS - 1 }, (_, i) => {
     const driver = (i + pref.driver + 1) % DRIVERS.length;
     return { name: DRIVERS[driver]!.name, driver, control: 'bot' };
   });
-  begin([...bots, { name: pref.name, driver: pref.driver, control: 'human' }], MAX_KARTS - 1, (Date.now() % 1e9) + 1, false);
+  begin([...bots, { name: pref.name, driver: pref.driver, control: 'human' }], MAX_KARTS - 1, (Date.now() % 1e9) + 1, false, testes);
 }
 
 /** Corrida só do computador, atrás do menu. */
@@ -102,6 +109,8 @@ function attract(): void {
   world.t = -1;
   race = { world, me: world.karts[3]!, online: null, lap: 1, wrong: 0, done: 0, alarm: 0 };
   demo = true;
+  testing = false;
+  test.start(null, race.me);
   paused = false;
   view.load(world, race.me);
 }
@@ -189,6 +198,7 @@ function drawLobby(): void {
 // ---------- botões ----------
 const click = (id: string, run: () => void) => $(id).addEventListener('click', () => { sound.unlock(); run(); });
 click('solo', () => { save(); solo(); });
+click('tests', () => { save(); solo(true); });
 click('create', () => { save(); online('create'); });
 $('join').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -207,7 +217,7 @@ click('copy', () => {
 click('go', () => net?.send({ t: 'start', level: pref.level }));
 click('leave', () => home());
 click('resume', () => pause(false));
-click('restart', solo);
+click('restart', () => solo(testing));
 click('quit', () => home());
 click('home', () => home());
 click('again', () => { if (net) { attract(); drawLobby(); show('lobby'); } else solo(); });
@@ -247,6 +257,7 @@ function step(): void {
   view.snapshot();
   if (!demo) readInput(me.input, pref.autogas);
   net?.before();
+  test.step();
   world.step();
   net?.after();
   for (const e of world.events) {
@@ -262,7 +273,7 @@ function step(): void {
     else if (t >= -180) { hud.big(String(-t / 60), 55); sound.beep(); }
   }
   const lap = lapOf(me, world.track);
-  if (lap > race.lap && me.finish === null) {
+  if (lap > race.lap && me.finish === null && !testing) {
     race.lap = lap;
     hud.note(lap === LAPS ? 'Última volta!' : `Volta ${lap}`, 110);
     sound.lap(lap === LAPS);
