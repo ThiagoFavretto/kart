@@ -1,15 +1,33 @@
 import { LAPS, topSpeed } from '../sim/constants.ts';
-import type { GameEvent, World } from '../sim/world.ts';
+import type { GameEvent, ThingKind, World } from '../sim/world.ts';
+import type { Item } from '../sim/items.ts';
 import { type Kart, statsOf } from '../sim/kart.ts';
 import { Engine } from './engine.ts';
+import { type Clip, endLoop, type Loop, Recordings } from './gravadas.ts';
 import { Music } from './music.ts';
 
-export const CHANNELS = ['motor', 'efeitos', 'musica'] as const;
+export const CHANNELS = ['motor', 'efeitos', 'vozes', 'musica'] as const;
 export type Channel = (typeof CHANNELS)[number];
 /** Volume de cada canal com o controle no máximo. */
-const LEVEL: Record<Channel, number> = { motor: 1, efeitos: 1.6, musica: 0.6 };
+const LEVEL: Record<Channel, number> = { motor: 1, efeitos: 1.6, vozes: 1.25, musica: 0.6 };
 
-/** Todo som é gerado aqui, sem arquivos. */
+/** Falas de cada piloto. */
+type Line = 'lanca' | 'acerta' | 'apanha' | 'turbo' | 'manobra' | 'passa' | 'vence';
+/** Chance de falar: o que se repete muito na corrida fala menos. Decisão nossa. */
+const CHANCE: Record<Line, number> = { lanca: 0.8, acerta: 1, apanha: 1, turbo: 0.45, manobra: 0.6, passa: 0.5, vence: 1 };
+/** Segundos de silêncio entre duas falas do mesmo piloto. */
+const PAUSE = 1.4;
+/** Som de quem anda pela pista: laço, altura e volume. */
+const MOVING: Partial<Record<ThingKind, [Clip, number, number]>> = {
+  disc: ['giro', 1, 0.5], hunter: ['giro', 1.3, 0.6], wasp: ['zumbido', 1, 0.9], bomb: ['pavio', 1, 0.6], fire: ['chama', 1.2, 0.5], boomerang: ['giro', 1.7, 0.45],
+};
+/** Ao usar: gravação e volume. */
+const USE: Partial<Record<Item, [Clip, number]>> = {
+  star: ['estrela', 0.7], wave: ['onda', 0.8], fire: ['fogo', 0.6], rocket: ['foguete', 0.8], squid: ['tinta', 0.5], ghost: ['fantasma', 0.8],
+  oil: ['oleo', 0.7], disc: ['casco', 0.7], hunter: ['casco', 0.7], boomerang: ['bumerangue', 0.7], bomb: ['lanca', 0.8], wasp: ['lanca', 0.8], plant: ['mordida', 0.5],
+};
+
+/** Motor, batidas, poderes e vozes vêm de gravações livres; avisos e melodias são gerados. */
 export class Sound {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
@@ -17,6 +35,12 @@ export class Sound {
   /** Baixa motor e música por um instante para o golpe ou a explosão aparecer. */
   private duck!: GainNode;
   private noise!: AudioBuffer;
+  private rec!: Recordings;
+  private readonly moving = new Map<string, Loop>();
+  private readonly spoke = new Map<number, number>();
+  private crowd = -9;
+  private place = 0;
+  private placeFor = 0;
   private engine: Engine | null = null;
   private music: Music | null = null;
   private voices = 0;
@@ -25,7 +49,7 @@ export class Sound {
   private lastBump = -9;
   private run = 0;
   muted = localStorage.getItem('kart.mudo') === '1';
-  readonly volume: Record<Channel, number> = { motor: 0.7, efeitos: 0.8, musica: 0.8, ...(JSON.parse(localStorage.getItem('kart.volume') ?? '{}') as object) };
+  readonly volume: Record<Channel, number> = { motor: 0.7, efeitos: 0.8, vozes: 0.8, musica: 0.8, ...(JSON.parse(localStorage.getItem('kart.volume') ?? '{}') as object) };
 
   /** O navegador só libera som depois de um clique ou tecla. */
   unlock(): void {
@@ -38,12 +62,13 @@ export class Sound {
       .connect(new GainNode(c, { gain: 0.5 })).connect(new WaveShaperNode(c, { curve })).connect(c.destination);
     this.duck = new GainNode(c);
     this.duck.connect(this.master);
+    this.rec = new Recordings(c);
     const make = (ch: Channel) => {
       const g = new GainNode(c, { gain: this.volume[ch] * LEVEL[ch] });
-      g.connect(ch === 'efeitos' ? this.master : this.duck);
+      g.connect(ch === 'efeitos' || ch === 'vozes' ? this.master : this.duck);
       return g;
     };
-    this.bus = { motor: make('motor'), efeitos: make('efeitos'), musica: make('musica') };
+    this.bus = { motor: make('motor'), efeitos: make('efeitos'), vozes: make('vozes'), musica: make('musica') };
     // Ruído longo: com 1 s, a emenda vira um pulso que o ouvido reconhece.
     this.noise = c.createBuffer(1, c.sampleRate * 9, c.sampleRate);
     const d = this.noise.getChannelData(0);
@@ -66,11 +91,15 @@ export class Sound {
   startRace(k: Kart): void {
     if (!this.ctx) return;
     this.stopRace();
-    this.engine = new Engine(this.ctx, this.bus.motor, this.bus.efeitos, this.noise, k);
+    this.engine = new Engine(this.ctx, this.bus.motor, this.bus.efeitos, this.noise, k, this.rec);
+    this.place = 0;
+    this.spoke.clear();
     this.before = this.ctx.currentTime;
   }
   stopRace(): void {
     this.engine?.stop();
+    for (const l of this.moving.values()) endLoop(l, this.ctx!.currentTime);
+    this.moving.clear();
     this.engine = this.music = null;
   }
 
@@ -81,32 +110,112 @@ export class Sound {
     const dt = Math.min(0.1, c.currentTime - this.before);
     this.before = c.currentTime;
     this.engine.update(k, topSpeed(statsOf(k).speed, 0), world.t < 0, paused, paused ? 0 : dt);
+    this.follow(k, world, paused);
+    // Ultrapassagem: a colocação nova precisa durar meio segundo para valer uma fala.
+    if (k.place >= this.place || world.t < 120) { if (k.place > this.place || world.t < 120) this.place = k.place; this.placeFor = 0; }
+    else if (!paused && (this.placeFor += dt) > 0.5) { this.place = k.place; this.placeFor = 0; if (k.finish === null) this.say(k.id, k.driver, 'passa', 1, 0); }
     if (paused) this.music?.hold();
     else this.music?.play(k.finish === null && k.prog > world.track.length * (LAPS - 1));
   }
 
-  event(e: GameEvent, me: Kart): void {
+  /** Sons contínuos no lugar de quem os faz: objetos na pista e motores vizinhos, os seis mais altos. */
+  private follow(me: Kart, world: World, paused: boolean): void {
+    const c = this.ctx!, now = c.currentTime, want: { key: string; clip: Clip; out: Channel; vol: number; rate: number; pan: number }[] = [];
+    if (!paused) {
+      for (const t of world.things) {
+        const m = MOVING[t.kind], { near, pan } = this.where(t.x, t.z, me);
+        if (m && t.age >= 0) want.push({ key: `t${t.id}`, clip: m[0], out: 'efeitos', vol: m[2] * near, rate: m[1], pan });
+      }
+      for (const k of world.karts) {
+        if (k === me || k.respawn > 0) continue;
+        const { near, pan } = this.where(k.x, k.z, me);
+        want.push({ key: `k${k.id}`, clip: 'motor', out: 'motor', vol: 0.17 * near ** 1.5, rate: (0.6 + Math.min(1.3, Math.abs(k.speed) / 9) * 0.75) * (1 + (k.id % 5) * 0.02), pan });
+      }
+    }
+    want.sort((a, b) => b.vol - a.vol);
+    const keep = new Set<string>();
+    for (const w of want.slice(0, 6)) {
+      if (w.vol < 0.02) break;
+      let l = this.moving.get(w.key);
+      if (!l) { const n = this.rec.loop(w.clip, this.bus[w.out]); if (!n) break; this.moving.set(w.key, (l = n)); }
+      keep.add(w.key);
+      l.gain.gain.setTargetAtTime(w.vol, now, 0.06);
+      l.pan.pan.setTargetAtTime(w.pan, now, 0.06);
+      l.src.playbackRate.setTargetAtTime(w.rate, now, 0.08);
+    }
+    for (const [key, l] of this.moving) if (!keep.has(key)) { endLoop(l, now); this.moving.delete(key); }
+  }
+  /** Quanto se ouve (0 a 1) e de que lado, para quem dirige. */
+  private where(x: number, z: number, me: Kart): { near: number; pan: number } {
+    const dx = x - me.x, dz = z - me.z, d = Math.hypot(dx, dz);
+    const left = dx * Math.cos(me.yaw) - dz * Math.sin(me.yaw);
+    return { near: 1 / (1 + (d / 380) ** 2), pan: Math.max(-0.85, Math.min(0.85, -left / (d + 120))) };
+  }
+  /** Fala de um piloto: respeita o intervalo, e os outros não falam todos juntos. */
+  private say(id: number, driver: number, line: Line, near: number, pan: number, mine = true): void {
+    const now = this.ctx!.currentTime;
+    if (near < 0.25 || now - (this.spoke.get(id) ?? -9) < PAUSE || (!mine && now - this.crowd < 0.5) || Math.random() > CHANCE[line]) return;
+    // O golpe vem antes; o grito, logo depois.
+    const wait = line === 'apanha' ? 0.1 : line === 'acerta' ? 0.45 : 0;
+    const length = this.rec.play(`voz${driver}.${line}` as Clip, this.bus.vozes, mine ? 0.9 : 0.55 * near, { pan, wait, vary: 0.05 });
+    if (!length) return;
+    this.spoke.set(id, now + wait + length);
+    if (!mine) this.crowd = now;
+  }
+  /** Uma fala para ouvir o volume escolhido. */
+  sample(): void { if (this.ctx) this.rec.play('voz0.manobra', this.bus.vozes, 0.9); }
+
+  event(e: GameEvent, me: Kart, karts: readonly Kart[] = []): void {
     const c = this.ctx;
     if (!c) return;
     const mine = e.kart === me.id;
     // O que acontece longe chega mais baixo; muito longe, não chega.
-    const near = 1 / (1 + (Math.hypot(e.x - me.x, e.z - me.z) / 380) ** 2);
+    const { near, pan } = this.where(e.x, e.z, me), at = { pan: mine ? 0 : pan }, out = this.bus.efeitos;
+    const play = (clip: Clip, vol: number, o = {}) => this.rec.play(clip, out, mine ? vol : vol * near * 0.7, { ...at, ...o });
+    const driver = karts[e.kart]?.driver;
+    if (driver !== undefined) {
+      const say = (line: Line) => this.say(e.kart, driver, line, mine ? 1 : near, at.pan, mine);
+      if (e.type === 'throw') say('lanca');
+      else if (e.type === 'boost' && e.value > 1) say('turbo');
+      else if (e.type === 'trick') say('manobra');
+      else if (e.type === 'finish') { if (e.kart !== me.id || me.place <= 6) say('vence'); }
+      else if (e.type === 'hit') {
+        say('apanha');
+        const by = karts[e.value];
+        if (by && e.value !== e.kart) { const w = this.where(by.x, by.z, me); this.say(by.id, by.driver, 'acerta', by === me ? 1 : w.near, by === me ? 0 : w.pan, by === me); }
+      }
+    }
     if (e.type === 'go') { this.tone(784, 0.5, 'triangle', 0.3); this.tone(1175, 0.5, 'sine', 0.14); this.music = new Music(c, this.bus.musica, this.noise); return; }
     if (e.type === 'explode') {
       if (near < 0.04) return;
       this.dip(0.5 * near);
-      this.hiss(0.8, 420, 0.5 * near, 90);
-      this.tone(95, 0.6, 'sine', 0.6 * near, 32);
+      this.rec.play('explosao', out, 1.1 * near, at);
+      this.tone(80, 0.5, 'sine', 0.4 * near, 32);
       return;
     }
-    if (e.type === 'use' && e.item === 'storm') { this.dip(0.4); this.hiss(1, 1200, 0.22, 200); this.tone(520, 0.8, 'triangle', 0.2, 70); return; }
-    if (e.type === 'steal' && (mine || e.value === me.id)) { for (let i = 0; i < 3; i++) this.tone(300 + i * 90, 0.35, 'sine', 0.2, 520 - i * 60, i * 0.16); return; }
+    if (e.type === 'use' && e.item === 'storm') { this.dip(0.5); this.rec.play('raio', out, 0.95); return; }
+    if (e.type === 'steal' && (mine || e.value === me.id)) { this.rec.play('fantasma', out, 0.9); return; }
+    // Golpes, lançamentos e poderes dos outros chegam do lado de onde vêm.
+    if (near > 0.08) switch (e.type) {
+      case 'use': case 'throw': {
+        const u = e.item && USE[e.item];
+        if (u) play(...u);
+        else if (e.type === 'throw') play('lanca', 0.7);
+        break;
+      }
+      case 'boost': play('turbo', 0.4 + e.value * 0.12, { rate: 0.94 + e.value * 0.05 }); break;
+      case 'hit': play('golpe', 0.95); break;
+      case 'block': play('bloqueio', 0.8); break;
+      case 'deploy': play('arma', 0.7); break;
+      case 'bite': play('mordida', 0.8); break;
+      case 'box': play('caixa', 0.45); break;
+    }
     if (!mine) return;
     switch (e.type) {
       case 'hop': this.tone(300, 0.1, 'triangle', 0.2, 520); break;
       case 'charge': this.chord([0, 523, 659, 784][e.value]!, 0.16, 0.16); break;
-      case 'boost': this.hiss(0.4 + e.value * 0.1, 500, 0.4, 1400 + e.value * 200); this.tone(220, 0.3, 'triangle', 0.28, 480 + e.value * 80); break;
-      case 'pad': case 'draft': this.hiss(0.45, 500, 0.34, 1400); this.tone(260, 0.25, 'triangle', 0.14, 520); break;
+      case 'boost': this.tone(110, 0.3, 'sine', 0.3, 190 + e.value * 30); break;
+      case 'pad': case 'draft': play('turbo', 0.5); break;
       case 'trick': this.tone(520, 0.16, 'triangle', 0.18, 880); this.tone(1046, 0.14, 'sine', 0.1, 0, 0.09); break;
       case 'coin': {
         // Moedas em sequência sobem a escala em vez de repetir a mesma nota.
@@ -116,28 +225,24 @@ export class Sound {
         this.tone(f, 0.06, 'triangle', 0.15); this.tone(f * 1.5, 0.22, 'sine', 0.13, 0, 0.055);
         break;
       }
-      case 'box': [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.11, 'triangle', 0.13, 0, i * 0.05)); this.hiss(0.15, 2600, 0.07); break;
-      case 'deploy': [0, 1, 2].forEach((i) => this.hiss(0.14, 700 + i * 300, 0.22, 1500, i * 0.07)); break;
-      case 'ink': this.hiss(0.5, 900, 0.5, 160, 0.5); this.tone(240, 0.35, 'sine', 0.35, 70, 0.5); break;
+      case 'box': [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.11, 'sine', 0.09, 0, i * 0.05)); break;
+      case 'land': play('pouso', 0.5); break;
+      case 'ink': this.rec.play('tinta', out, 1, { wait: 0.5 }); break;
       case 'gift': this.chord(784, 0.2, 0.16); break;
-      case 'bite': this.tone(260, 0.1, 'triangle', 0.36, 620); this.tone(95, 0.1, 'sine', 0.4, 55, 0.12); this.hiss(0.05, 900, 0.14, 0, 0.12); break;
       case 'use': case 'throw':
-        if (e.item === 'star') for (let i = 0; i < 6; i++) this.tone(523 * 2 ** ([0, 4, 7, 12, 16, 19][i]! / 12), 0.16, 'triangle', 0.13, 0, i * 0.07);
-        else if (e.item === 'wave') { this.tone(190, 0.5, 'triangle', 0.5, 60); this.hiss(0.4, 900, 0.25, 200); }
-        else if (e.item === 'fire') { this.hiss(0.22, 900, 0.34, 300); this.tone(620, 0.18, 'triangle', 0.24, 240); }
+        if (e.item === 'star') for (let i = 0; i < 6; i++) this.tone(523 * 2 ** ([0, 4, 7, 12, 16, 19][i]! / 12), 0.16, 'sine', 0.08, 0, i * 0.07);
+        else if (e.item === 'wave') this.tone(150, 0.5, 'sine', 0.5, 45);
         else if (e.item === 'coin') { this.tone(1046, 0.07, 'triangle', 0.14); this.tone(1568, 0.25, 'sine', 0.13, 0, 0.06); }
-        else if (e.type === 'throw') { this.hiss(0.16, 700, 0.24, 1400); this.tone(760, 0.15, 'triangle', 0.24, 380); }
         break;
-      case 'hit': this.dip(0.55); this.tone(520, 0.5, 'triangle', 0.38, 120); this.tone(120, 0.18, 'sine', 0.5, 50); this.hiss(0.25, 700, 0.3); break;
-      case 'block': this.tone(660, 0.12, 'triangle', 0.25, 440); this.tone(990, 0.2, 'sine', 0.12); break;
+      case 'hit': this.dip(0.55); this.tone(110, 0.2, 'sine', 0.45, 45); break;
       case 'bump':
         // Encostado no muro o golpe se repete a cada passo; o som, não.
         if (c.currentTime - this.lastBump < 0.3) break;
         this.lastBump = c.currentTime;
-        this.tone(190, 0.1, 'triangle', 0.35, 80); break;
+        play('batida', 0.75); break;
       case 'fall': this.tone(560, 0.8, 'sine', 0.22, 110); break;
       case 'stall': this.tone(240, 0.6, 'triangle', 0.35, 60); this.hiss(0.4, 300, 0.2); break;
-      case 'finish': (me.place <= 3 ? [523, 659, 784, 1046, 784, 1046] : [523, 587, 659, 784]).forEach((f, i) => this.chord(f, 0.34, 0.16, i * 0.14)); this.music = null; break;
+      case 'finish': (me.place <= 3 ? [523, 659, 784, 1046, 784, 1046] : [523, 587, 659, 784]).forEach((f, i) => this.chord(f, 0.34, 0.16, i * 0.14)); if (me.place <= 3) play('festa', 0.6, { wait: 0.3 }); this.music = null; break;
     }
   }
   /** Alarme de perseguição: duas batidas curtas no casco vermelho, sirene grave na Vespa. `near` de 0 a 1. */

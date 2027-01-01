@@ -224,7 +224,7 @@ click('again', () => { if (net) { attract(); drawLobby(); show('lobby'); } else 
 const mute = () => { $('mute').textContent = sound.muted ? 'Som: desligado' : 'Som: ligado'; $('mute').setAttribute('aria-pressed', String(sound.muted)); };
 click('mute', () => { sound.toggle(); mute(); $('mute').blur(); });
 mute();
-const CHANNEL_LABEL = { motor: 'Motor', efeitos: 'Efeitos', musica: 'Música' };
+const CHANNEL_LABEL = { motor: 'Motor', efeitos: 'Efeitos', musica: 'Música', vozes: 'Vozes' };
 const sliders = [...document.querySelectorAll('.volumes')].flatMap((box) => CHANNELS.map((ch) => {
   const label = document.createElement('label'), range = Object.assign(document.createElement('input'), { type: 'range', min: '0', max: '100', value: String(Math.round(sound.volume[ch] * 100)) });
   range.addEventListener('input', () => {
@@ -233,7 +233,7 @@ const sliders = [...document.querySelectorAll('.volumes')].flatMap((box) => CHAN
     for (const s of sliders) if (s.ch === ch) s.range.value = range.value;
   });
   // Um toque para ouvir o volume escolhido; motor e música já se ouvem na corrida.
-  range.addEventListener('change', () => { if (ch === 'efeitos') sound.beep(); });
+  range.addEventListener('change', () => { if (ch === 'efeitos') sound.beep(); if (ch === 'vozes') sound.sample(); });
   label.append(CHANNEL_LABEL[ch], range);
   box.append(label);
   return { ch, range };
@@ -262,7 +262,7 @@ function step(): void {
   net?.after();
   for (const e of world.events) {
     view.event(e);
-    if (!demo) { sound.event(e, me); announce(e.type, e.kart === me.id, e.value, e.item, e.kart); }
+    if (!demo) { sound.event(e, me, world.karts); announce(e.type, e.kart === me.id, e.value, e.item, e.kart); }
   }
   world.events.length = 0;
   if (demo) { if (world.ended) attract(); return; }
@@ -330,5 +330,5 @@ if (invite) { $<HTMLInputElement>('code').value = invite.slice(0, 4).toUpperCase
 requestAnimationFrame(frame);
 
 declare global { interface Window { __kart: unknown } }
-window.__kart = { get race() { return race; }, get demo() { return demo; }, view, step };
+window.__kart = { get race() { return race; }, get demo() { return demo; }, view, step, sound };
 $('loading').remove();

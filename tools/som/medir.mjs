@@ -9,7 +9,7 @@ const site = await createServer({ server: { port: 5199 }, logLevel: 'error' });
 await site.listen();
 const browser = await chromium.launch({ channel: 'chrome' });
 try {
-  for (const mode of ['motor', 'tudo', 'musica']) {
+  await Promise.all(['motor', 'tudo', 'musica'].map(async (mode) => {
     const page = await browser.newPage();
     page.on('pageerror', (e) => console.log(String(e)));
     await page.goto('http://localhost:5199/atelie.html');
@@ -26,6 +26,7 @@ try {
       window.AudioContext = function () { return (ctx = new OfflineAudioContext(1, RATE * 140, RATE)); };
       const sound = new Sound();
       sound.unlock();
+      await sound.rec?.ready;
       const old = sound.startRace.length === 0;
       if (mode === 'musica') { if (old) return null; sound.setVolume('motor', 0); }
       old ? sound.startRace() : sound.startRace(me);
@@ -35,7 +36,7 @@ try {
         w.step();
         for (const e of w.events) {
           if (e.kart === me.id) count[e.type] = (count[e.type] ?? 0) + 1;
-          if (mode === 'tudo' || (mode === 'musica' && e.type === 'go')) sound.event(e, old ? me.id : me);
+          if (mode === 'tudo' || (mode === 'musica' && e.type === 'go')) sound.event(e, old ? me.id : me, w.karts);
         }
         w.events.length = 0;
         if (mode === 'tudo') {
@@ -96,14 +97,14 @@ try {
       };
     }, [file, mode]);
     await page.close();
-    if (!r) continue;
+    if (!r) return;
     console.log(mode, JSON.stringify(r.medidas), mode === 'tudo' ? JSON.stringify(r.count) : '');
     const name = `${OUT}som-${file.replace('.ts', '')}-${mode}`, pcm = Buffer.from(r.wav, 'base64'), h = Buffer.alloc(44);
     writeFileSync(`${name}.png`, Buffer.from(r.png, 'base64'));
     h.write('RIFF'); h.writeUInt32LE(36 + pcm.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
     h.writeUInt32LE(32000, 24); h.writeUInt32LE(64000, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(pcm.length, 40);
     writeFileSync(`${name}.wav`, Buffer.concat([h, pcm]));
-  }
+  }));
 } finally {
   await browser.close();
   await site.close();
