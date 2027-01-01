@@ -1,132 +1,263 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { type Track, VERGE } from '../sim/track.ts';
-import { fuse, SCALE } from './models.ts';
+import { forma } from './art/loja.ts';
+import { CEU } from './art/luz.ts';
+import { pintura, TEMPO } from './art/material.ts';
+import { SCALE } from './models.ts';
 
 /** Chão, pista e enfeites. Nada aqui afeta a simulação. */
-export function buildScenery(track: Track): THREE.Group {
-  const g = new THREE.Group();
-  g.add(ground(), ...roads(track), river(track), sky());
-  for (const r of track.ramps) g.add(ramp(track, r.s, r.d, r.w, r.len, r.h));
-  for (const p of track.pads) g.add(pad(track, p.s, p.d, p.w, p.len));
-  g.add(gate(track), ...fences(track), ...plants(track), ...landmarks(track));
-  g.traverse((o) => { o.matrixAutoUpdate = false; o.updateMatrix(); });
-  return g;
+export interface Scenery { group: THREE.Group; update(cam: THREE.Vector3): void }
+
+/** Cor do horizonte, igual à da névoa. */
+export const HAZE = 0xc9e8f8;
+const AGUA = -1.1;
+
+export function buildScenery(track: Track): Scenery {
+  const group = new THREE.Group(), chao = new Chao(track), matas: Mata[] = [], gira: THREE.Object3D[] = [];
+  const mata = (nome: string, m: THREE.Matrix4[], o: MataOpcoes = {}) => { if (m.length) { const x = new Mata(nome, m, o); matas.push(x); group.add(x.group); } };
+  group.add(sky(), terrain(chao), water(chao), ...roads(track), ...bridge(track));
+  for (const r of track.ramps) group.add(ramp(track, r.s, r.d, r.w, r.len, r.h));
+  for (const p of track.pads) group.add(pad(track, p.s, p.d, p.w, p.len));
+  group.add(gate(track));
+  stands(track, chao, mata);
+  plants(track, chao, mata);
+  roadside(track, chao, mata);
+  landmarks(track, chao, mata, group, gira);
+  group.traverse((o) => { o.updateMatrix(); if (!gira.includes(o)) o.matrixAutoUpdate = false; });
+  return {
+    group,
+    update(cam) {
+      for (const m of matas) m.update(cam);
+      gira.forEach((g, i) => { g.rotation.z = TEMPO.value * (0.45 + i * 0.12); });
+    },
+  };
 }
 
 /** Repetível entre máquinas e recargas. */
 function dice(seed: number): () => number {
   return () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
 }
+const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
-function canvas(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
+function canvas(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, cor = true): THREE.CanvasTexture {
   const el = document.createElement('canvas');
   el.width = w; el.height = h;
   draw(el.getContext('2d')!);
   const t = new THREE.CanvasTexture(el);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
+  if (cor) t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 16;
   return t;
 }
 
-function ground(): THREE.Mesh {
-  const tex = canvas(256, 256, (c) => {
-    c.fillStyle = '#6fbf4a'; c.fillRect(0, 0, 256, 256);
-    c.fillStyle = '#67b544'; c.fillRect(0, 0, 128, 128); c.fillRect(128, 128, 128, 128);
-  });
-  tex.repeat.set(70, 70);
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: tex, roughness: 1 }));
-  m.position.set(0, -0.5, -110);
+// ---------- relevo ----------
+/** Altura do terreno: acompanha a pista por perto, ondula no meio e vira morro no horizonte. O rio corta tudo. */
+class Chao {
+  readonly rio: { x: number; z: number; cos: number; sin: number; w: number };
+  private readonly s: { x: number; y: number; z: number; w: number }[];
+  constructor(track: Track) {
+    this.s = track.samples.filter((_, i) => i % 2 === 0).map((p) => ({ x: p.x * SCALE, y: p.y * SCALE, z: p.z * SCALE, w: p.w * SCALE / 2 }));
+    const on = track.samples.filter((p) => p.fall), mid = on[on.length >> 1]!;
+    this.rio = { x: mid.x * SCALE, z: mid.z * SCALE, cos: mid.tx, sin: mid.tz, w: (on.length * track.step * SCALE) / 2 };
+  }
+  /** Distância até a beira do asfalto e altura da pista ali perto. */
+  perto(x: number, z: number): { d: number; y: number } {
+    let d = Infinity, soma = 0, y = 0;
+    for (const s of this.s) {
+      const r = Math.hypot(x - s.x, z - s.z), e = r - s.w;
+      if (e < d) d = e;
+      const k = 1 / (1 + r * r * r * r);
+      soma += k; y += k * s.y;
+    }
+    return { d, y: y / soma };
+  }
+  /** Distância assinada até a margem; negativa dentro d'água. */
+  margem(x: number, z: number): number {
+    const { rio: r } = this, dx = x - r.x, dz = z - r.z;
+    const ao = dx * r.cos + dz * r.sin, longo = dx * -r.sin + dz * r.cos;
+    // Ao sul o rio termina em lago, antes da reta de largada; ao norte segue até o horizonte.
+    const curva = Math.sin(longo * 0.021) * 14 * smooth(20, 90, Math.abs(longo));
+    const fim = 1 - smooth(62, 95, dz);
+    return Math.abs(ao - curva) - (r.w * 0.94 + Math.sin(longo * 0.05) * 2 * smooth(18, 40, Math.abs(longo))) * Math.max(0.001, fim) + (1 - fim) * 30;
+  }
+  altura(x: number, z: number): number {
+    const p = this.perto(x, z), verge = VERGE * SCALE;
+    const livre = smooth(verge + 4, verge + 42, p.d);
+    const centro = Math.hypot(x, z + 110), longe = smooth(210, 480, centro);
+    const onda = Math.sin(x * 0.031 + 1.3) * Math.sin(z * 0.027) * 2.6 + Math.sin(x * 0.083 + z * 0.05) * 0.8 + 1.4;
+    const serra = (34 + 26 * Math.sin(Math.atan2(z + 110, x) * 5 + 1) + 14 * Math.sin(x * 0.019) * Math.cos(z * 0.023)) * longe;
+    const base = mix(p.y - 0.12 - 0.5 * smooth(verge, verge + 6, p.d), onda * 1.0 + serra, livre);
+    // Junto ao asfalto o terreno fica abaixo das faixas de grama, que têm a borda exata.
+    const solo = mix(base - 0.55, base, smooth(verge - 1.5, verge + 3.5, p.d));
+    const m = this.margem(x, z);
+    return mix(Math.min(solo, AGUA - 2.2), solo, smooth(-3.5, 6.5, m));
+  }
+}
+
+const GRAMA = `
+  float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float ruido(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+    return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }`;
+let gramaMat: THREE.MeshStandardMaterial | null = null;
+/** Grama pintada pela posição no mundo: terreno e beira da pista usam a mesma, sem emenda. */
+function grass(): THREE.MeshStandardMaterial {
+  if (gramaMat) return gramaMat;
+  const folhas = canvas(512, 512, (c) => {
+    c.fillStyle = '#808080'; c.fillRect(0, 0, 512, 512);
+    const r = dice(5);
+    for (let i = 0; i < 5200; i++) {
+      const x = r() * 512, y = r() * 512, l = 7 + r() * 13, v = (96 + r() * 74) | 0;
+      c.strokeStyle = `rgba(${v},${v},${v},.55)`; c.lineWidth = 1.6 + r() * 1.5;
+      for (const [a, b] of [[0, 0], [512, 0], [0, 512], [-512, 0], [0, -512]] as const) { c.beginPath(); c.moveTo(x + a, y + b); c.quadraticCurveTo(x + a + (r() - 0.5) * 4, y + b - l * 0.6, x + a + (r() - 0.5) * 9, y + b - l); c.stroke(); }
+    }
+  }, false);
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.95, side: THREE.DoubleSide });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.folhas = { value: folhas };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMundo; varying vec3 vNm;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMundo = (modelMatrix * vec4(position, 1.)).xyz; vNm = normal;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vMundo; varying vec3 vNm; uniform sampler2D folhas;${GRAMA}`)
+      .replace('#include <map_fragment>', `
+        vec2 w = vMundo.xz;
+        float a = ruido(w * .055), b = ruido(w * .21 + 7.), f1 = texture2D(folhas, w * .22).r, f2 = texture2D(folhas, w * .061 + .37).r;
+        vec3 g = mix(vec3(.105, .33, .035), vec3(.30, .60, .07), a * .75 + b * .35);
+        g = mix(g, vec3(.47, .66, .10), smoothstep(.62, .9, ruido(w * .03 + 20.)) * .55);
+        float dist = length(vViewPosition);
+        g *= 1. + (f1 - .5) * 1.5 * smoothstep(70., 5., dist) + (f2 - .5) * .9 * smoothstep(260., 30., dist);
+        // Areia na margem e terra nos barrancos.
+        vec3 areia = mix(vec3(.72, .55, .30), vec3(.86, .71, .43), b);
+        float praia = smoothstep(-.05, -.75, vMundo.y + (b - .5) * .5);
+        g = mix(g, areia, praia);
+        g = mix(g, vec3(.33, .2, .1) * (.8 + b * .5), smoothstep(.78, .6, abs(vNm.y) + (b - .5) * .12) * (1. - praia) * .7);
+        g = mix(g, vec3(.10, .32, .34), smoothstep(${(AGUA + 0.1).toFixed(2)}, ${(AGUA - 1.6).toFixed(2)}, vMundo.y));
+        diffuseColor.rgb = g;`);
+  };
+  return (gramaMat = m);
+}
+
+function terrain(chao: Chao): THREE.Mesh {
+  const N = 200, R = 760, geo = new THREE.PlaneGeometry(2, 2, N, N).rotateX(-Math.PI / 2), p = geo.getAttribute('position') as THREE.BufferAttribute;
+  // Malha mais fina no centro, onde se corre.
+  const warp = (u: number) => u * (0.34 + 0.66 * u * u) * R;
+  for (let i = 0; i < p.count; i++) { const x = warp(p.getX(i)), z = warp(p.getZ(i)) - 130; p.setXYZ(i, x, chao.altura(x, z), z); }
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, grass());
   m.receiveShadow = true;
   return m;
 }
 
-/** Faixa ao longo da pista entre dois deslocamentos laterais. */
-function ribbon(track: Track, edges: (i: number) => [d1: number, y1: number, d2: number, y2: number] | null, mat: THREE.Material, tile: number): THREE.Mesh {
-  const pos: number[] = [], uv: number[] = [], idx: number[] = [];
-  const n = track.samples.length;
+function water(chao: Chao): THREE.Mesh {
+  const { rio } = chao;
+  const mat = new THREE.MeshStandardMaterial({ color: 0x1b93c9, roughness: 0.07, metalness: 0.1, transparent: true });
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.tempo = TEMPO;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMundo; attribute float fundo; varying float vFundo;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMundo = (modelMatrix * vec4(position, 1.)).xyz; vFundo = fundo;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vMundo; varying float vFundo; uniform float tempo;${GRAMA}
+      float onda(vec2 p){ return ruido(p + tempo * vec2(.35, .5)) + .5 * ruido(p * 2.1 - tempo * vec2(.6, .2)); }`)
+      .replace('#include <map_fragment>', `
+        vec2 w = vMundo.xz;
+        diffuseColor.rgb = mix(vec3(.10, .62, .62), vec3(.01, .20, .46), smoothstep(.1, 2.6, vFundo));
+        float esp = smoothstep(.42, .0, vFundo + (onda(w * .9) - .75) * .35);
+        float riscos = smoothstep(.93, 1.0, 1. - abs(onda(w * .45) - .78)) * .32;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.), max(esp * .85, riscos));
+        diffuseColor.a = mix(.72, .93, smoothstep(0., 1.8, vFundo));`)
+      .replace('#include <normal_fragment_maps>', `
+        vec2 e = vec2(.12, 0.); float o0 = onda(w * .8);
+        vec3 nw = normalize(vec3(o0 - onda((w + e.xy) * .8), .55, o0 - onda((w + e.yx) * .8)));
+        normal = normalize((viewMatrix * vec4(nw, 0.)).xyz);`);
+  };
+  const L = 560, geo = new THREE.PlaneGeometry(110, L, 44, 150).rotateX(-Math.PI / 2), p = geo.getAttribute('position') as THREE.BufferAttribute, f = new Float32Array(p.count);
+  for (let i = 0; i < p.count; i++) { const x = rio.x + p.getX(i), z = rio.z + 110 + p.getZ(i) - L / 2; p.setXYZ(i, x, AGUA, z); f[i] = Math.max(0, AGUA - chao.altura(x, z)); }
+  geo.setAttribute('fundo', new THREE.BufferAttribute(f, 1));
+  const m = new THREE.Mesh(geo, mat);
+  m.receiveShadow = true;
+  return m;
+}
+
+// ---------- pista ----------
+/** Faixa ao longo da pista que passa por vários deslocamentos laterais [d, y]. */
+function ribbon(track: Track, perfil: (i: number) => (readonly [number, number])[] | null, mat: THREE.Material, tile: number): THREE.Mesh {
+  const pos: number[] = [], uv: number[] = [], idx: number[] = [], n = track.samples.length;
   for (let i = 0; i < n; i++) {
-    const e = edges(i), f = edges((i + 1) % n);
-    if (!e || !f) continue;
-    const o = pos.length / 3;
-    for (const [s, row, v] of [[track.at(i), e, i], [track.at(i + 1), f, i + 1]] as const) {
-      for (const [d, y, u] of [[row[0], row[1], 0], [row[2], row[3], 1]] as const) {
-        pos.push((s.x + s.tz * d) * SCALE, s.y * SCALE + y, (s.z - s.tx * d) * SCALE);
-        uv.push(u, (v * track.step) / tile);
-      }
-    }
-    idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2);
+    const a = perfil(i), b = perfil((i + 1) % n);
+    if (!a || !b) continue;
+    const o = pos.length / 3, c = a.length;
+    for (const [s, linha, v] of [[track.at(i), a, i], [track.at(i + 1), b, i + 1]] as const) linha.forEach(([d, y], j) => {
+      pos.push((s.x + s.tz * d) * SCALE, s.y * SCALE + y, (s.z - s.tx * d) * SCALE);
+      uv.push(j / (c - 1), (v * track.step) / tile);
+    });
+    for (let j = 0; j < c - 1; j++) idx.push(o + j, o + j + 1, o + c + j, o + j + 1, o + c + j + 1, o + c + j);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
   geo.computeVertexNormals();
+  juntaNormais(geo, pos);
   const m = new THREE.Mesh(geo, mat);
   m.receiveShadow = true;
   return m;
 }
+/** Os trechos não dividem vértices; sem isto haveria uma quebra de luz a cada dois metros. */
+function juntaNormais(geo: THREE.BufferGeometry, pos: number[]): void {
+  const nor = geo.getAttribute('normal') as THREE.BufferAttribute, soma = new Map<string, [number, number, number]>();
+  const chave = (i: number) => `${pos[i * 3]!.toFixed(3)},${pos[i * 3 + 1]!.toFixed(3)},${pos[i * 3 + 2]!.toFixed(3)}`;
+  for (let i = 0; i < nor.count; i++) { const k = chave(i), s = soma.get(k) ?? [0, 0, 0]; s[0] += nor.getX(i); s[1] += nor.getY(i); s[2] += nor.getZ(i); soma.set(k, s); }
+  for (let i = 0; i < nor.count; i++) { const s = soma.get(chave(i))!, l = Math.hypot(...s) || 1; nor.setXYZ(i, s[0] / l, s[1] / l, s[2] / l); }
+}
+/** Nos dois lados, com as faces sempre para cima. */
+const lados = (f: (s: 1 | -1) => THREE.Object3D): THREE.Object3D[] => [f(1), f(-1)];
+const vira = (s: number, p: (readonly [number, number])[]): (readonly [number, number])[] => (s > 0 ? [...p].reverse() : p.map(([d, y]) => [-d, y] as const));
 
 function roads(track: Track): THREE.Object3D[] {
-  const asphalt = canvas(512, 512, (c) => {
-    c.fillStyle = '#5d6270'; c.fillRect(0, 0, 512, 512);
-    const r = dice(7);
-    for (let i = 0; i < 2600; i++) { c.fillStyle = r() > 0.5 ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.07)'; c.fillRect(r() * 512, r() * 512, 3, 3); }
-    c.fillStyle = '#f5f5f5'; c.fillRect(10, 0, 8, 512); c.fillRect(494, 0, 8, 512);
-    c.fillStyle = 'rgba(255,255,255,.55)'; c.fillRect(252, 0, 8, 200);
+  const r = dice(7);
+  const asphalt = canvas(1024, 1024, (c) => {
+    c.fillStyle = '#6b6f7b'; c.fillRect(0, 0, 1024, 1024);
+    // Brita, manchas, trilha de borracha e remendos.
+    for (let i = 0; i < 26000; i++) { const v = r(); c.fillStyle = v > 0.5 ? `rgba(255,255,255,${0.03 + r() * 0.07})` : `rgba(15,18,32,${0.05 + r() * 0.1})`; const t = 1 + r() * 2.4; c.fillRect(r() * 1024, r() * 1024, t, t); }
+    for (let i = 0; i < 24; i++) { const x = r() * 1024, y = r() * 1024, t = 60 + r() * 150, g = c.createRadialGradient(x, y, 0, x, y, t); g.addColorStop(0, `rgba(${r() > 0.5 ? '255,255,255' : '20,22,40'},.055)`); g.addColorStop(1, 'rgba(0,0,0,0)'); for (const dy of [-1024, 0, 1024]) { c.save(); c.translate(0, dy); c.fillStyle = g; c.fillRect(x - t, y - t, t * 2, t * 2); c.restore(); } }
+    for (const [x, w] of [[330, 110], [694, 110]] as const) { const g = c.createLinearGradient(x - w, 0, x + w, 0); g.addColorStop(0, 'rgba(25,26,40,0)'); g.addColorStop(0.5, 'rgba(25,26,40,.2)'); g.addColorStop(1, 'rgba(25,26,40,0)'); c.fillStyle = g; c.fillRect(x - w, 0, w * 2, 1024); }
+    for (const x of [0, 944]) { const g = c.createLinearGradient(x, 0, x + 80, 0); g.addColorStop(x ? 1 : 0, 'rgba(150,140,110,.45)'); g.addColorStop(x ? 0 : 1, 'rgba(150,140,110,0)'); c.fillStyle = g; c.fillRect(x, 0, 80, 1024); }
+    // Linhas com tinta gasta.
+    c.fillStyle = '#f4f1e6'; for (const x of [34, 976]) c.fillRect(x, 0, 14, 1024);
+    c.fillStyle = 'rgba(255,214,80,.92)'; c.fillRect(507, 0, 10, 300); c.fillRect(507, 512, 10, 300);
+    c.fillStyle = 'rgba(107,111,123,.75)'; for (let i = 0; i < 700; i++) c.fillRect([32, 974, 505][(r() * 3) | 0]! + r() * 16, r() * 1024, 1 + r() * 3, 1 + r() * 4);
   });
-  const curb = canvas(16, 128, (c) => { c.fillStyle = '#fff'; c.fillRect(0, 0, 16, 128); c.fillStyle = '#ff7a1a'; c.fillRect(0, 0, 16, 64); });
-  const grass = canvas(128, 128, (c) => { c.fillStyle = '#86cf52'; c.fillRect(0, 0, 128, 128); c.fillStyle = '#7cc64a'; c.fillRect(0, 0, 128, 64); });
-  const wood = canvas(64, 128, (c) => { c.fillStyle = '#a9713c'; c.fillRect(0, 0, 64, 128); c.fillStyle = '#8c5a2d'; for (let y = 0; y < 128; y += 32) c.fillRect(0, y, 64, 5); });
-  const mat = (map: THREE.Texture, side: THREE.Side = THREE.FrontSide) => new THREE.MeshStandardMaterial({ map, roughness: 0.95, side });
-  const at = (i: number) => track.at(i);
-  const verge = (i: number) => {
-    // Encurta a grama perto da ponte.
-    for (let k = -3; k <= 3; k++) if (at(i + k).fall) return 14;
-    return VERGE;
-  };
-  const half = (i: number) => at(i).w / 2;
-  const out: THREE.Object3D[] = [ribbon(track, (i) => [half(i), 0, -half(i), 0], mat(asphalt), 260)];
-  for (const s of [1, -1]) {
-    const pair = (a: number, ya: number, b: number, yb: number): [number, number, number, number] => (s > 0 ? [b, yb, a, ya] : [-a, ya, -b, yb]);
-    out.push(ribbon(track, (i) => pair(half(i) - 3, 0.02, half(i) + 11, 0.05), mat(curb), 110));
-    out.push(ribbon(track, (i) => (at(i).fall ? null : pair(half(i) + 11, 0.03, half(i) + verge(i), 0)), mat(grass), 220));
-    out.push(ribbon(track, (i) => (at(i).fall ? null : pair(half(i) + verge(i), 0, half(i) + verge(i) + 130, -at(i).y * SCALE - 0.5)), mat(grass), 220));
-    out.push(ribbon(track, (i) => (at(i).fall ? pair(half(i) + 11, 0.05, half(i) + 12, -0.7) : null), mat(wood, THREE.DoubleSide), 100));
+  const relevo = canvas(512, 512, (c) => { c.fillStyle = '#808080'; c.fillRect(0, 0, 512, 512); for (let i = 0; i < 22000; i++) { const v = (r() * 255) | 0; c.fillStyle = `rgba(${v},${v},${v},.35)`; c.beginPath(); c.arc(r() * 512, r() * 512, 0.8 + r() * 1.4, 0, 7); c.fill(); } }, false);
+  relevo.repeat.set(2, 2);
+  const pista = new THREE.MeshStandardMaterial({ map: asphalt, bumpMap: relevo, bumpScale: 1.1, roughness: 0.82 });
+  const zebra = canvas(64, 256, (c) => {
+    c.fillStyle = '#fbf8f0'; c.fillRect(0, 0, 64, 256); c.fillStyle = '#e02b2f'; c.fillRect(0, 0, 64, 128);
+    c.fillStyle = 'rgba(40,30,40,.13)'; for (let i = 0; i < 90; i++) c.fillRect(r() * 64, r() * 256, 2 + r() * 18, 1 + r() * 2);
+    c.fillStyle = 'rgba(0,0,0,.22)'; c.fillRect(0, 126, 64, 3); c.fillRect(0, 253, 64, 3);
+  });
+  const half = (i: number) => track.at(i).w / 2;
+  const verge = (i: number) => { let m = 9; for (let k = -6; k <= 6; k++) if (track.at(i + k).fall) m = Math.min(m, Math.abs(k)); return mix(14, VERGE, smooth(1, 6, m)); };
+  const PERTO = VERGE + 26;
+  return [
+    ribbon(track, (i) => [[half(i) - 1, 0], [half(i) / 2, 0.012], [0, 0.015], [-half(i) / 2, 0.012], [-half(i) + 1, 0]], pista, 420),
+    ...lados((s) => ribbon(track, (i) => vira(s, [[half(i) - 2, -0.01], [half(i) - 0.5, 0.045], [half(i) + 2, 0.07], [half(i) + 9, 0.07], [half(i) + 11.5, 0.035], [half(i) + 12, -0.05]]), new THREE.MeshStandardMaterial({ map: zebra, roughness: 0.45 }), 90)),
+    ...lados((s) => ribbon(track, (i) => (track.at(i).fall ? null : vira(s, [[half(i) + 11, 0.0], [half(i) + 30, 0.01], [half(i) + verge(i) * 0.6, 0.02], [half(i) + verge(i), 0], [half(i) + Math.min(PERTO, verge(i) + 26), -0.1], [half(i) + verge(i) + 90, -1.6]])), grass(), 100)),
+  ];
+}
+
+/** Ponte: bordas, pilares e guarda-corpo baixo, que não segura ninguém. */
+function bridge(track: Track): THREE.Object3D[] {
+  const r = dice(3);
+  const madeira = canvas(128, 256, (c) => { c.fillStyle = '#b57c46'; c.fillRect(0, 0, 128, 256); for (let y = 0; y < 256; y += 32) { c.fillStyle = `rgba(90,50,20,${0.08 + r() * 0.16})`; c.fillRect(0, y, 128, 32); c.fillStyle = 'rgba(60,32,14,.75)'; c.fillRect(0, y, 128, 3); for (let i = 0; i < 9; i++) { c.fillStyle = 'rgba(80,44,18,.22)'; c.fillRect(r() * 90, y + 4 + r() * 26, 20 + r() * 50, 1.5); } } });
+  const mat = new THREE.MeshStandardMaterial({ map: madeira, roughness: 0.8, side: THREE.DoubleSide });
+  const at = (i: number) => track.at(i), half = (i: number) => at(i).w / 2;
+  const out: THREE.Object3D[] = lados((s) => ribbon(track, (i) => (at(i).fall ? vira(s, [[half(i) + 10, 0.03], [half(i) + 16, 0.05], [half(i) + 17, -0.1], [half(i) + 16, -0.75], [0, -0.9]]) : null), mat, 90));
+  const pedra = new THREE.MeshStandardMaterial({ color: 0xb9b2a2, roughness: 0.9 }), on = track.samples.map((s, i) => [s, i] as const).filter(([s]) => s.fall);
+  for (let k = 3; k < on.length - 1; k += 6) {
+    const [s] = on[k]!, g = new THREE.Group();
+    const pilar = new THREE.Mesh(new RoundedBoxGeometry(s.w * SCALE * 0.8, 6, 1.5, 3, 0.3), pedra), base = new THREE.Mesh(new RoundedBoxGeometry(s.w * SCALE * 0.9, 1, 2.4, 3, 0.3), pedra);
+    pilar.position.y = -3.7; base.position.y = -s.y * SCALE + AGUA; pilar.castShadow = pilar.receiveShadow = base.castShadow = true;
+    g.add(pilar, base); g.position.set(s.x * SCALE, s.y * SCALE, s.z * SCALE); g.rotation.y = s.heading;
+    out.push(g);
   }
   return out;
-}
-
-function river(track: Track): THREE.Object3D {
-  const on = track.samples.filter((s) => s.fall);
-  const mid = on[on.length >> 1]!;
-  const g = new THREE.Group();
-  const water = new THREE.Mesh(
-    new THREE.PlaneGeometry(on.length * track.step * SCALE * 0.86, 420).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: 0x3aaee8, roughness: 0.12, metalness: 0.1 }),
-  );
-  water.receiveShadow = true;
-  g.add(water);
-  g.position.set(mid.x * SCALE, -0.35, mid.z * SCALE);
-  g.rotation.y = mid.heading - Math.PI / 2;
-  return g;
-}
-
-function sky(): THREE.Mesh {
-  const mat = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, fog: false,
-    vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: `varying vec3 p;
-      float n(vec2 q){ return sin(q.x*3.1+sin(q.y*2.3))*sin(q.y*2.7+sin(q.x*1.9)); }
-      void main(){ vec3 d = normalize(p); float h = max(d.y, 0.);
-        vec3 c = mix(vec3(.74,.90,.98), vec3(.16,.50,.90), pow(h, .55));
-        vec2 q = d.xz / (h + .18) * 1.3;
-        float f = n(q) * .5 + n(q * 2.1 + 3.) * .3 + n(q * 4.3) * .2;
-        c = mix(c, vec3(1.), smoothstep(.12, .42, f) * smoothstep(.04, .2, h) * .85);
-        gl_FragColor = vec4(c, 1.);
-      }`,
-  });
-  return new THREE.Mesh(new THREE.SphereGeometry(900, 24, 16), mat);
 }
 
 function onTrack(track: Track, s: number, d: number, o: THREE.Object3D, lift = 0): THREE.Object3D {
@@ -137,182 +268,274 @@ function onTrack(track: Track, s: number, d: number, o: THREE.Object3D, lift = 0
   return o;
 }
 
-function ramp(track: Track, s: number, d: number, w: number, len: number, h: number): THREE.Object3D {
-  const [W, L, H] = [w * SCALE, len * SCALE, h * SCALE];
-  const shape = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(L, 0), new THREE.Vector2(L, H)]);
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: W, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(W / 2, 0, 0);
-  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x2f7df6, roughness: 0.5 }));
-  m.castShadow = m.receiveShadow = true;
-  const g = new THREE.Group();
-  g.add(m);
-  const tilt = Math.atan2(H, L);
-  for (let i = 0; i < 3; i++) {
-    const v = new THREE.Mesh(chevron(W * 0.5), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    const z = L * (0.22 + i * 0.27);
-    v.position.set(0, (H * z) / L + 0.04, z);
-    v.rotation.x = -tilt;
-    g.add(v);
-  }
-  return onTrack(track, s, d, g, 0.01);
+/** Setas que correm para a frente; servem à rampa e às placas de impulso. */
+function setas(fundo: string, borda: string, luz: string, forca: number): THREE.MeshStandardMaterial {
+  const tex = canvas(256, 256, (c) => {
+    const g = c.createLinearGradient(0, 0, 256, 0); g.addColorStop(0, borda); g.addColorStop(0.12, fundo); g.addColorStop(0.88, fundo); g.addColorStop(1, borda);
+    c.fillStyle = g; c.fillRect(0, 0, 256, 256);
+    c.strokeStyle = luz; c.lineWidth = 46; c.lineJoin = 'round'; c.lineCap = 'round';
+    for (const y of [-128, 0, 128, 256]) { c.beginPath(); c.moveTo(54, y + 84); c.lineTo(128, y + 24); c.lineTo(202, y + 84); c.stroke(); }
+  });
+  const m = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: forca, roughness: 0.35 });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.tempo = TEMPO;
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float tempo;')
+      .replace('#include <map_fragment>', 'vec2 corre = vMapUv - vec2(0., tempo * 1.4); vec4 seta = texture2D(map, corre); diffuseColor *= seta;')
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= seta.rgb;');
+  };
+  return m;
 }
 
-const chevron = (w: number) => new THREE.ShapeGeometry(new THREE.Shape([
-  new THREE.Vector2(-w / 2, 0.5), new THREE.Vector2(0, -0.5), new THREE.Vector2(w / 2, 0.5), new THREE.Vector2(w / 2, 1), new THREE.Vector2(0, 0), new THREE.Vector2(-w / 2, 1),
-])).rotateX(-Math.PI / 2);
+function ramp(track: Track, s: number, d: number, w: number, len: number, h: number): THREE.Object3D {
+  const [W, L, H] = [w * SCALE, len * SCALE, h * SCALE], g = new THREE.Group();
+  const shape = new THREE.Shape([new THREE.Vector2(-0.1, -0.1), new THREE.Vector2(L, -0.1), new THREE.Vector2(L, H - 0.03), new THREE.Vector2(0, -0.03)]);
+  const corpo = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: W, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.1, bevelSegments: 3 }).rotateY(-Math.PI / 2).translate(W / 2, 0, 0), new THREE.MeshStandardMaterial({ color: 0xd5dcea, roughness: 0.45 }));
+  corpo.castShadow = corpo.receiveShadow = true;
+  const topo = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.94, Math.hypot(L, H) * 0.97, 1, 1), setas('#1f6df0', '#0e3fa8', '#eaf1ff', 0.08));
+  const uv = topo.geometry.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 3, uv.getY(i) * 2);
+  topo.rotation.set(-Math.PI / 2 - Math.atan2(H, L), 0, 0); topo.rotation.order = 'XYZ';
+  topo.position.set(0, H / 2 + 0.055, L / 2);
+  topo.scale.y = -1; (topo.material as THREE.Material).side = THREE.DoubleSide;
+  topo.receiveShadow = true;
+  g.add(corpo, topo);
+  return onTrack(track, s, d, g, 0.02);
+}
 
 function pad(track: Track, s: number, d: number, w: number, len: number): THREE.Object3D {
-  const g = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.PlaneGeometry(w * SCALE, len * SCALE).rotateX(-Math.PI / 2).translate(0, 0.05, (len * SCALE) / 2), new THREE.MeshStandardMaterial({ color: 0xff8c1a, emissive: 0xff6a00, emissiveIntensity: 0.55 }));
-  base.receiveShadow = true;
-  g.add(base);
-  for (let i = 0; i < 3; i++) {
-    const v = new THREE.Mesh(chevron(w * SCALE * 0.7), new THREE.MeshBasicMaterial({ color: 0xfff3a3 }));
-    v.position.set(0, 0.08, len * SCALE * (0.2 + i * 0.3));
-    g.add(v);
-  }
+  const [W, L] = [w * SCALE, len * SCALE], g = new THREE.Group();
+  const base = new THREE.Mesh(new RoundedBoxGeometry(W + 0.35, 0.16, L + 0.35, 3, 0.07), new THREE.MeshStandardMaterial({ color: 0x2b3044, roughness: 0.4, metalness: 0.5 }));
+  base.position.set(0, 0, L / 2); base.receiveShadow = true;
+  const geo = new THREE.PlaneGeometry(W, L).rotateX(-Math.PI / 2).rotateY(Math.PI), uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * 1.5);
+  const luz = new THREE.Mesh(geo, setas('#ff6a00', '#d42a00', '#fff27a', 0.45));
+  luz.position.set(0, 0.09, L / 2);
+  g.add(base, luz);
   return onTrack(track, s, d, g);
 }
 
+const MODELO = pintura(), VENTO = pintura({ balanco: true });
+const malha = (nome: string, mat: THREE.Material = MODELO) => { const m = new THREE.Mesh(forma(nome), mat); m.castShadow = m.receiveShadow = true; return m; };
+
 function gate(track: Track): THREE.Object3D {
-  const g = new THREE.Group();
-  const w = (track.at(0).w / 2 + 30) * SCALE;
-  const post = new THREE.MeshStandardMaterial({ color: 0xff7a1a, roughness: 0.5 });
-  for (const s of [-1, 1]) {
-    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 8, 16), post);
-    p.position.set(s * w, 4, 0);
-    p.castShadow = true;
-    g.add(p);
-  }
-  const check = (cols: number, rows: number) => canvas(cols * 16, rows * 16, (c) => {
-    for (let x = 0; x < cols; x++) for (let y = 0; y < rows; y++) { c.fillStyle = (x + y) % 2 ? '#15161c' : '#fff'; c.fillRect(x * 16, y * 16, 16, 16); }
+  const g = new THREE.Group(), w = (track.at(0).w / 2 + 34) * SCALE;
+  for (const s of [-1, 1]) { const p = malha('c_poste.tudo'); p.position.set(s * w, -0.1, 0); g.add(p); }
+  const sign = canvas(2048, 320, (c) => {
+    const f = c.createLinearGradient(0, 0, 0, 320); f.addColorStop(0, '#2f86ff'); f.addColorStop(1, '#0d3fae');
+    c.fillStyle = f; c.fillRect(0, 0, 2048, 320);
+    for (let x = 0; x < 64; x++) for (const y of [0, 1]) for (const o of [0, 272]) { c.fillStyle = (x + y) % 2 ? '#14161f' : '#fff'; c.fillRect(x * 32, o + y * 24, 32, 24); }
+    c.font = 'italic 900 176px "Trebuchet MS", system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+    c.strokeStyle = '#0a1f5c'; c.lineWidth = 34; c.strokeText(track.name.toUpperCase(), 1024, 168);
+    const t = c.createLinearGradient(0, 90, 0, 230); t.addColorStop(0, '#fff6b0'); t.addColorStop(1, '#ffb400');
+    c.fillStyle = t; c.fillText(track.name.toUpperCase(), 1024, 168);
   });
-  const sign = canvas(1024, 128, (c) => {
-    c.fillStyle = '#1f5fd6'; c.fillRect(0, 0, 1024, 128);
-    c.fillStyle = '#ffd60a'; c.fillRect(0, 0, 1024, 10); c.fillRect(0, 118, 1024, 10);
-    c.fillStyle = '#fff'; c.font = '900 72px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText(track.name.toUpperCase(), 512, 68);
-  });
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(w * 2 + 1, 2, 0.5), [0, 1, 2, 3, 4, 5].map((i) => (i >= 4 ? new THREE.MeshStandardMaterial({ map: sign, roughness: 0.6 }) : post)));
-  beam.position.y = 7.4;
-  beam.castShadow = true;
-  const line = new THREE.Mesh(new THREE.PlaneGeometry(track.at(0).w * SCALE, 2.2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: check(28, 4) }));
-  line.position.y = 0.04;
-  line.receiveShadow = true;
-  g.add(beam, line);
+  // Faixa em arco, um pouco curva para a frente.
+  const geo = new RoundedBoxGeometry(w * 2 - 0.6, 2.7, 0.55, 5, 0.22), cheia = new THREE.BoxGeometry(w * 2 - 0.6, 2.7, 0.55, 40, 1, 1);
+  geo.dispose();
+  const arco = (p: THREE.BufferGeometry) => { const a = p.getAttribute('position') as THREE.BufferAttribute; for (let i = 0; i < a.count; i++) { const u = a.getX(i) / w; a.setY(i, a.getY(i) + (1 - u * u) * 1.3); } p.computeVertexNormals(); return p; };
+  const liso = new THREE.MeshStandardMaterial({ color: 0xffc61a, roughness: 0.3, metalness: 0.3 }), face = new THREE.MeshStandardMaterial({ map: sign, roughness: 0.4, emissive: 0xffffff, emissiveMap: sign, emissiveIntensity: 0.18 });
+  const faixa = new THREE.Mesh(arco(cheia), [liso, liso, liso, liso, face, face]);
+  faixa.position.y = 6.5; faixa.castShadow = true;
+  const tubo = (y: number) => { const t = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 13 }, (_, i) => { const u = i / 6 - 1; return new THREE.Vector3(u * w, y + (1 - u * u) * 1.3, 0); })), 40, 0.16, 10), liso); t.castShadow = true; return t; };
+  const xadrez = canvas(448, 64, (c) => { for (let x = 0; x < 28; x++) for (let y = 0; y < 4; y++) { c.fillStyle = (x + y) % 2 ? '#1b1d26' : '#fbf8f0'; c.fillRect(x * 16, y * 16, 16, 16); } });
+  const line = new THREE.Mesh(new THREE.PlaneGeometry(track.at(0).w * SCALE, 2.2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: xadrez, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+  line.position.y = 0.03; line.receiveShadow = true;
+  g.add(faixa, tubo(7.9), tubo(5.1), line);
   return onTrack(track, 0, 0, g);
 }
 
-function spread(geo: THREE.BufferGeometry, spots: THREE.Matrix4[], shadow = true): THREE.InstancedMesh {
-  const m = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), spots.length);
-  spots.forEach((s, i) => m.setMatrixAt(i, s));
-  m.castShadow = shadow;
-  m.receiveShadow = true;
-  m.computeBoundingSphere();
-  return m;
+// ---------- cópias ----------
+interface MataOpcoes { mat?: THREE.Material; some?: number; perto?: number; sombra?: boolean; cores?: number[]; fixa?: boolean }
+/** Muitas cópias de um modelo, em blocos que trocam de detalhe e somem com a distância. */
+class Mata {
+  readonly group = new THREE.Group();
+  private readonly blocos: { c: THREE.Vector3; r: number; perto: THREE.InstancedMesh; longe: THREE.InstancedMesh }[] = [];
+  private readonly o: MataOpcoes;
+  constructor(nome: string, spots: THREE.Matrix4[], o: MataOpcoes) {
+    this.o = o;
+    const mapa = new Map<string, THREE.Matrix4[]>(), L = 48;
+    for (const s of spots) { const k = `${Math.floor(s.elements[12] / L)},${Math.floor(s.elements[14] / L)}`; (mapa.get(k) ?? mapa.set(k, []).get(k)!).push(s); }
+    const cor = new THREE.Color();
+    for (const lista of mapa.values()) {
+      const cria = (longe: boolean) => {
+        const m = new THREE.InstancedMesh(forma(nome, longe), o.mat ?? MODELO, lista.length);
+        lista.forEach((s, i) => { m.setMatrixAt(i, s); if (o.cores) m.setColorAt(i, cor.set(o.cores[(i * 7 + lista.length) % o.cores.length]!)); });
+        m.castShadow = (o.sombra ?? true) && !longe; m.receiveShadow = true; m.visible = false;
+        m.computeBoundingSphere();
+        this.group.add(m);
+        return m;
+      };
+      const perto = cria(false), longe = cria(true), b = perto.boundingSphere!;
+      this.blocos.push({ c: b.center, r: b.radius, perto, longe });
+    }
+  }
+  update(cam: THREE.Vector3): void {
+    for (const b of this.blocos) {
+      const d = Math.max(0, cam.distanceTo(b.c) - b.r), near = d < (this.o.perto ?? 28);
+      b.perto.visible = near;
+      b.longe.visible = !near && d < (this.o.some ?? 700);
+    }
+  }
 }
-const spot = (x: number, y: number, z: number, turn: number, size: number) =>
-  new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn), new THREE.Vector3(size, size, size));
+type Planta = (nome: string, m: THREE.Matrix4[], o?: MataOpcoes) => void;
+const EIXO_Y = new THREE.Vector3(0, 1, 0);
+const spot = (x: number, y: number, z: number, turn: number, size: number | [number, number, number]) =>
+  new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(EIXO_Y, turn), typeof size === 'number' ? new THREE.Vector3(size, size, size) : new THREE.Vector3(...size));
 
-function fences(track: Track): THREE.Object3D[] {
-  const len = track.step * 2 * SCALE;
-  const geo = fuse([
-    [new THREE.BoxGeometry(0.22, 1.1, 0.22).translate(0, 0.55, 0), 0xffffff],
-    [new THREE.BoxGeometry(0.1, 0.2, len).translate(0, 0.85, 0), 0xf3efe2],
-    [new THREE.BoxGeometry(0.1, 0.2, len).translate(0, 0.45, 0), 0xf3efe2],
-  ]);
-  const spots: THREE.Matrix4[] = [];
-  for (let i = 0; i < track.samples.length; i += 2) {
-    if ([-3, -2, -1, 0, 1, 2, 3].some((k) => track.at(i + k).fall)) continue;
+function stands(track: Track, chao: Chao, mata: Planta): void {
+  const r = dice(99), casas: THREE.Matrix4[] = [], gente: THREE.Matrix4[] = [];
+  const poe = (s: number, lado: 1 | -1) => {
+    const a = track.place(s, 0), i = a.i, d = lado * (track.at(i).w / 2 + VERGE + 52), p = track.place(s, d), turn = p.heading - (lado * Math.PI) / 2;
+    const y = Math.max(p.y * SCALE - 0.5, chao.altura(p.x * SCALE, p.z * SCALE) - 0.3);
+    const m = spot(p.x * SCALE, y, p.z * SCALE, turn, 1);
+    casas.push(m);
+    for (let f = 0; f < 5; f++) for (let k = 0; k < 15; k++) {
+      if (r() < 0.16) continue;
+      gente.push(m.clone().multiply(spot(-6.7 + k * 0.96 + (r() - 0.5) * 0.3, 1.15 + f * 0.9, 0.0 - f * 1.15, (r() - 0.5) * 0.7, 0.95 + r() * 0.25)));
+    }
+  };
+  for (const s of [-150, 170, 490]) { poe(s, 1); poe(s, -1); }
+  poe(track.length * 0.56 + 260, 1);
+  mata('c_arquibancada.tudo', casas, { perto: 60 });
+  mata('c_torcedor.tudo', gente, { mat: TORCIDA, perto: 22, some: 220, sombra: false, cores: [0xff5d5d, 0x4f9bff, 0xffd23f, 0x6fdc7a, 0xff8ad0, 0xffffff, 0xff9a3d, 0xb58cff] });
+}
+/** A torcida pula, cada um no seu tempo. */
+const TORCIDA = pintura();
+const base = TORCIDA.onBeforeCompile;
+TORCIDA.onBeforeCompile = (s, r) => {
+  base.call(TORCIDA, s, r);
+  s.vertexShader = s.vertexShader.replace('vMat = mat;', 'vMat = mat;\n#ifdef USE_INSTANCING\n transformed.y += abs(sin(tempo * 5. + instanceMatrix[3].x * 3.1 + instanceMatrix[3].z * 2.3)) * .22;\n#endif').replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\n // Só a roupa muda de cor; a pele fica.\n vColor.rgb = color.rgb * mix(vec3(1.), instanceColor.rgb, step(.7, color.b));\n#endif');
+};
+TORCIDA.customProgramCacheKey = () => 'torcida';
+
+function plants(track: Track, chao: Chao, mata: Planta): void {
+  const r = dice(42), flores: THREE.Matrix4[] = [], arv: THREE.Matrix4[] = [], ala: THREE.Matrix4[] = [], moita: THREE.Matrix4[] = [], pedra: THREE.Matrix4[] = [], capim: THREE.Matrix4[] = [], flor: THREE.Matrix4[] = [], vaca: THREE.Matrix4[] = [], feno: THREE.Matrix4[] = [];
+  const V = VERGE * SCALE;
+  const perto = (s: number, de: number, ate: number) => { const k = track.delta(de * track.length, s); return k > 0 && k < (ate - de) * track.length; };
+  const livre = (s: number) => !perto(s, 0.97, 1.05) && !perto(s, 0.56, 0.61);
+  // Girassóis em fileiras logo depois da cerca.
+  for (let i = 0; i < track.samples.length; i++) {
+    const p = track.at(i);
+    if (Math.sin(i / 11) < -0.1 || !livre(i * track.step)) continue;
+    for (const lado of [-1, 1]) for (let f = 0; f < 3; f++) {
+      const d = lado * (p.w / 2 + VERGE + 56 + f * 40 + r() * 16), x = (p.x + p.tz * d) * SCALE, z = (p.z - p.tx * d) * SCALE;
+      if (chao.perto(x, z).d < V + 2.4 || chao.margem(x, z) < 6) continue;
+      flores.push(spot(x, chao.altura(x, z) - 0.1, z, p.heading + Math.PI + (r() - 0.5), 0.85 + r() * 0.5));
+    }
+  }
+  // Tufos e florzinhas na beira da grama.
+  for (let i = 0; i < track.samples.length; i++) for (const lado of [-1, 1]) {
+    const p = track.at(i);
+    if (track.at(i - 4).fall || track.at(i + 4).fall || p.fall) continue;
+    for (let k = 0; k < 7; k++) {
+      const d = lado * (p.w / 2 + 18 + r() ** 0.7 * (VERGE - 14)), q = track.place(i * track.step + r() * 40, d);
+      const o = spot(q.x * SCALE, q.y * SCALE - 0.01, q.z * SCALE, r() * 6, 0.55 + r() * 0.6);
+      (r() < 0.2 ? flor : capim).push(o);
+    }
+  }
+  for (let i = 0; i < 2600; i++) {
+    const a = r() * Math.PI * 2, d = 15 + r() * 400, x = Math.cos(a) * d, z = -110 + Math.sin(a) * d, c = chao.perto(x, z).d - V;
+    if (c < 3.5 || chao.margem(x, z) < 7) continue;
+    const y = chao.altura(x, z), t = r();
+    if (c > 11 && arv.length + ala.length < 340 && Math.sin(x * 0.03 + 2) * Math.sin(z * 0.034) > -0.35) (t < 0.68 ? arv : ala).push(spot(x, y - 0.1, z, r() * 6, 0.95 + r() * 0.85));
+    else if (t < 0.4) moita.push(spot(x, y - 0.1, z, r() * 6, 0.9 + r() * 1.1));
+    else if (t < 0.5) pedra.push(spot(x, y - 0.2, z, r() * 6, 0.6 + r() * 1.1));
+    else if (t < 0.58 && c > 8 && vaca.length < 26 && d < 260) vaca.push(spot(x, y - 0.04, z, r() * 6, 1.1));
+    else if (t < 0.66 && c > 6 && feno.length < 30 && d < 260) feno.push(spot(x, y - 0.08, z, r() * 6, 1.05));
+  }
+  const some = 130;
+  mata('c_girassol.tudo', flores, { mat: VENTO, sombra: false, perto: 14, some: 320 });
+  mata('c_capim.tudo', capim, { mat: VENTO, sombra: false, perto: 10, some: 70 });
+  mata('c_flor.tudo', flor, { mat: VENTO, sombra: false, perto: 10, some: 60, cores: [0xffffff, 0xffc4dd, 0xfff0a0, 0xcfe0ff] });
+  mata('c_arvore.tudo', arv, { perto: 45 }); mata('c_alamo.tudo', ala, { perto: 45 });
+  mata('c_arbusto.tudo', moita, { perto: 25, some: 260 }); mata('c_pedra.tudo', pedra, { perto: 25, some });
+  mata('c_vaca.tudo', vaca, { perto: 25, some: 200 }); mata('c_feno.tudo', feno, { perto: 20, some: 200 });
+}
+
+function roadside(track: Track, chao: Chao, mata: Planta): void {
+  const cerca: THREE.Matrix4[] = [], esq: THREE.Matrix4[] = [], dir: THREE.Matrix4[] = [], pneus: THREE.Matrix4[] = [], n = track.samples.length;
+  for (let i = 0; i < n; i += 2) {
+    if ([-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5].some((k) => track.at(i + k).fall)) continue;
     const s = track.at(i);
     for (const side of [-1, 1]) {
-      const d = side * (s.w / 2 + VERGE + 22);
-      const bent = 1 - s.curve * d;
-      const m = spot((s.x + s.tz * d) * SCALE, s.y * SCALE - 0.1, (s.z - s.tx * d) * SCALE, s.heading, 1);
-      spots.push(m.multiply(new THREE.Matrix4().makeScale(1, 1, Math.max(0.3, bent))));
+      const d = side * (s.w / 2 + VERGE + 22), bent = 1 - s.curve * d;
+      cerca.push(spot((s.x + s.tz * d) * SCALE, s.y * SCALE - 0.12, (s.z - s.tx * d) * SCALE, s.heading, [1.1, 1.1, Math.max(0.3, bent)]));
     }
   }
-  return [spread(geo, spots, false)];
-}
-
-/** Menor folga até a borda da área corrida, para não plantar nada na pista. */
-function clearance(track: Track, x: number, z: number): number {
-  let m = Infinity;
-  for (let i = 0; i < track.samples.length; i += 3) {
-    const s = track.samples[i]!;
-    m = Math.min(m, Math.hypot(x / SCALE - s.x, z / SCALE - s.z) - s.w / 2 - VERGE);
-  }
-  return m;
-}
-
-function plants(track: Track): THREE.Object3D[] {
-  const r = dice(42);
-  const petals: [THREE.BufferGeometry, number][] = [];
-  for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; petals.push([new THREE.OctahedronGeometry(0.24, 0).scale(1, 1.6, 0.4).translate(0, 0.5, 0).rotateZ(a).translate(0, 2.1, 0.1), 0xffc61a]); }
-  const flower = fuse([
-    [new THREE.CylinderGeometry(0.06, 0.08, 2, 6).translate(0, 1, 0), 0x3f8f3a],
-    [new THREE.SphereGeometry(0.3, 6, 4).scale(1.6, 0.25, 0.8).translate(0.3, 0.9, 0), 0x55a84a],
-    ...petals, [new THREE.SphereGeometry(0.36, 8, 5).scale(1, 1, 0.5).translate(0, 2.1, 0.14), 0x6b3f1d],
-  ]);
-  const tree = fuse([
-    [new THREE.CylinderGeometry(0.35, 0.5, 2.4, 8).translate(0, 1.2, 0), 0x8a5a33],
-    [new THREE.IcosahedronGeometry(2, 1).translate(0, 3.9, 0), 0x3fa34d],
-    [new THREE.IcosahedronGeometry(1.5, 1).translate(1, 5.1, 0.3), 0x57b85c],
-    [new THREE.IcosahedronGeometry(1.3, 1).translate(-1.1, 4.9, -0.2), 0x4aad55],
-  ]);
-  const hill = fuse([[new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.45, 1), 0x7ccb58]]);
-  const flowers: THREE.Matrix4[] = [], trees: THREE.Matrix4[] = [], hills: THREE.Matrix4[] = [];
-  // Fileiras de girassóis logo depois da cerca.
-  for (let i = 0; i < track.samples.length; i++) {
-    const s = track.at(i);
-    if (Math.sin(i / 11) < -0.1) continue;
-    for (const side of [-1, 1]) for (let row = 0; row < 2; row++) {
-      const d = side * (s.w / 2 + VERGE + 60 + row * 45 + r() * 18);
-      const x = (s.x + s.tz * d) * SCALE, z = (s.z - s.tx * d) * SCALE;
-      if (clearance(track, x, z) < 52) continue;
-      flowers.push(spot(x, s.y * SCALE * Math.max(0, 1 - (60 + row * 45) / 130) - 0.5, z, s.heading + Math.PI + (r() - 0.5), 0.85 + r() * 0.5));
+  // Placas e pneus por fora das curvas fortes.
+  let ultimo = -99;
+  for (let i = 0; i < n; i++) {
+    const s = track.at(i), forte = Math.abs(s.curve) > 0.0011 && [-2, 2].every((k) => Math.abs(track.at(i + k).curve) <= Math.abs(s.curve));
+    if (!forte || i - ultimo < 16 || s.fall) continue;
+    ultimo = i;
+    const lado = -Math.sign(s.curve);
+    for (const k of [-5, 0, 5]) {
+      const q = track.at(i + k);
+      if (q.fall) continue;
+      const d = lado * (q.w / 2 + VERGE + 40), x = (q.x + q.tz * d) * SCALE, z = (q.z - q.tx * d) * SCALE;
+      if (chao.margem(x, z) < 3) continue;
+      (s.curve > 0 ? esq : dir).push(spot(x, q.y * SCALE - 0.25, z, q.heading + Math.PI + lado * 0.55, 1.5));
+    }
+    for (let k = -9; k <= 9; k++) {
+      const q = track.at(i + k);
+      if (q.fall || track.at(i + k + 3).fall || track.at(i + k - 3).fall) continue;
+      for (const e of [0, 0.5]) { const p = track.place((i + k + e) * track.step, lado * (q.w / 2 + VERGE + 8)); pneus.push(spot(p.x * SCALE, p.y * SCALE - 0.05, p.z * SCALE, k, 0.82)); }
     }
   }
-  const mid = { x: 0, z: -110 };
-  for (let i = 0; i < 1400 && trees.length < 230; i++) {
-    const a = r() * Math.PI * 2, d = 20 + r() * 330;
-    const x = mid.x + Math.cos(a) * d, z = mid.z + Math.sin(a) * d;
-    if (clearance(track, x, z) > 190) trees.push(spot(x, -0.5, z, r() * 6, 0.9 + r() * 0.9));
-  }
-  for (let i = 0; i < 34; i++) {
-    const a = (i / 34) * Math.PI * 2, d = 430 + r() * 120;
-    hills.push(spot(mid.x + Math.cos(a) * d, -2, mid.z + Math.sin(a) * d, 0, 70 + r() * 80));
-  }
-  return [spread(flower, flowers, false), spread(tree, trees), spread(hill, hills, false)];
+  mata('c_cerca.tudo', cerca, { sombra: false, perto: 40, some: 330 });
+  mata('c_esquerda.tudo', esq, { perto: 50 }); mata('c_direita.tudo', dir, { perto: 50 });
+  mata('c_pneus.tudo', pneus, { perto: 25, some: 220 });
 }
 
-function landmarks(track: Track): THREE.Object3D[] {
-  const mill = fuse([
-    [new THREE.CylinderGeometry(2.6, 4, 14, 12).translate(0, 7, 0), 0xfff4e0],
-    [new THREE.ConeGeometry(3.3, 4, 12).translate(0, 16, 0), 0xe4572e],
-    [new THREE.BoxGeometry(1.8, 3.2, 0.4).translate(0, 1.6, 3.9), 0x8a5a33],
-    ...[0, 1, 2, 3].map((i): [THREE.BufferGeometry, number] => [new THREE.BoxGeometry(1.5, 8.5, 0.18).translate(0, 5, 0).rotateZ((i * Math.PI) / 2 + 0.4).translate(0, 13.4, 3.9), 0x2f7df6]),
-    [new THREE.SphereGeometry(0.8, 12, 8).translate(0, 13.4, 3.9), 0xffd60a],
-  ]);
-  const barn = fuse([
-    [new THREE.BoxGeometry(12, 7, 16).translate(0, 3.5, 0), 0xd1432f],
-    [new THREE.CylinderGeometry(7.1, 7.1, 16.6, 3).rotateX(Math.PI / 2).rotateZ(Math.PI).scale(1, 0.55, 1).translate(0, 8.9, 0), 0xf7ead0],
-    [new THREE.BoxGeometry(5, 5, 0.3).translate(0, 2.5, 8.05), 0xfff4e0],
-    [new THREE.CylinderGeometry(2.4, 2.4, 13, 14).translate(10, 6.5, -2), 0xcfd8dc],
-    [new THREE.SphereGeometry(2.4, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(10, 13, -2), 0x90a4ae],
-  ]);
-  const balloon = fuse([
-    [new THREE.SphereGeometry(6, 18, 14).scale(1, 1.15, 1), 0xff5d8f],
-    [new THREE.TorusGeometry(6, 0.5, 8, 24).rotateX(Math.PI / 2), 0xffffff],
-    [new THREE.BoxGeometry(2.4, 1.8, 2.4).translate(0, -10, 0), 0x9c6b3f],
-    ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]): [THREE.BufferGeometry, number] => [new THREE.CylinderGeometry(0.06, 0.06, 4.5, 4).translate(x!, -7.2, z!), 0x5b3a1e]),
-  ]);
-  const beside = (s: number, d: number, size: number) => {
-    const p = track.place(s * track.length, d);
-    return spot(p.x * SCALE, -0.5, p.z * SCALE, p.heading + (d > 0 ? Math.PI * 0.75 : -Math.PI * 0.75), size);
+function landmarks(track: Track, chao: Chao, mata: Planta, group: THREE.Group, gira: THREE.Object3D[]): void {
+  const beside = (at: number, d: number, size: number) => {
+    const p = track.place(at * track.length, d), x = p.x * SCALE, z = p.z * SCALE;
+    return spot(x, chao.altura(x, z) - 0.5, z, p.heading + (d > 0 ? Math.PI * 0.75 : -Math.PI * 0.75), size);
   };
-  return [
-    spread(mill, [beside(0.24, 640, 1.2), beside(0.6, -620, 1.3)]),
-    spread(barn, [beside(0.09, 700, 1.2), beside(0.83, 700, 1.1)]),
-    spread(balloon, [spot(40, 46, -70, 0, 1), spot(-70, 58, -190, 0, 1.3), spot(110, 64, -230, 0, 1.1)], false),
-  ];
+  const moinhos = [beside(0.24, 640, 1.2), beside(0.6, -620, 1.3), beside(0.4, 760, 1.1)];
+  mata('c_moinho.torre', moinhos, { perto: 90 });
+  for (const m of moinhos) {
+    const g = new THREE.Group(), pas = malha('c_moinho.pas');
+    m.decompose(g.position, g.quaternion, g.scale);
+    pas.position.set(0, 13.1, 3.6);
+    g.add(pas); group.add(g); gira.push(pas);
+  }
+  mata('c_celeiro.tudo', [beside(0.09, 640, 1.15), beside(0.83, 660, 1.1)], { perto: 80 });
+  mata('c_balao.tudo', [spot(40, 46, -70, 0, 1), spot(-70, 58, -190, 0, 1.3), spot(110, 64, -230, 0, 1.1), spot(-190, 70, -60, 0, 1.2)], { perto: 90, sombra: false });
+  const r = dice(17), nuvens = Array.from({ length: 30 }, (_, i) => { const a = (i / 30) * Math.PI * 2 + r() * 0.2, d = 420 + r() * 330; return spot(Math.cos(a) * d, 105 + r() * 120, -110 + Math.sin(a) * d, r() * 6, 4.2 + r() * 4.5); });
+  mata('c_nuvem.tudo', nuvens, { mat: NUVEM, sombra: false, perto: 2000, some: 4000 });
+}
+/** Nuvens não escurecem com a névoa nem com a própria sombra. */
+const NUVEM = new THREE.ShaderMaterial({
+  fog: false,
+  uniforms: { sol: { value: CEU.sol }, haze: { value: new THREE.Color(HAZE) } },
+  vertexShader: `varying vec3 n, p; attribute vec4 mat; varying float ao;
+    void main(){ n = normalize(mat3(instanceMatrix) * normal); ao = mat.w; vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.); p = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader: `varying vec3 n, p; varying float ao; uniform vec3 sol, haze;
+    void main(){ vec3 m = normalize(n); float l = smoothstep(-.5, .9, dot(m, sol)), c = smoothstep(-.9, .7, m.y);
+      vec3 k = mix(vec3(.50, .66, .86), vec3(1.0, .985, .95), l * .65 + c * .45) * mix(.86, 1., ao);
+      k = mix(haze, k, smoothstep(60., 190., p.y) * .6 + .4);
+      gl_FragColor = vec4(k, 1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+});
+
+function sky(): THREE.Mesh {
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { a: { value: new THREE.Color(CEU.alto) }, b: { value: new THREE.Color(CEU.meio) }, c: { value: new THREE.Color(HAZE) }, s: { value: CEU.sol } },
+    vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    fragmentShader: `varying vec3 p; uniform vec3 a, b, c, s;
+      void main(){ vec3 d = normalize(p); float h = max(d.y, 0.), g = max(dot(d, s), 0.);
+        vec3 k = mix(c, b, smoothstep(.02, .24, h)); k = mix(k, a, smoothstep(.16, .8, h));
+        k += vec3(1., .9, .7) * (pow(g, 900.) * 3. + pow(g, 24.) * .22);
+        gl_FragColor = vec4(k, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 20), mat);
+  m.renderOrder = -10;
+  return m;
 }

@@ -8,12 +8,14 @@ import { NetClient, type OnlineRace } from './net/client.ts';
 import { cleanName, type ServerMessage } from './net/protocol.ts';
 import { View } from './render/view.ts';
 import { $, clock, dot, hex, Hud } from './ui/hud.ts';
-import { ICONS } from './ui/icons.ts';
+import { retratos } from './render/art/retratos.ts';
+import { FACES, ICONS, usePhotos } from './ui/icons.ts';
 import { onPause, readInput } from './ui/input.ts';
 
 const SERVER = (import.meta.env.VITE_SERVER_URL as string | undefined) ?? (import.meta.env.DEV || location.hostname === 'localhost' ? `ws://${location.hostname}:8787` : '');
 const track = new Track(SUNFLOWER);
 const view = new View($<HTMLCanvasElement>('view'));
+usePhotos(retratos());
 const hud = new Hud();
 const sound = new Sound();
 
@@ -39,12 +41,14 @@ $<HTMLInputElement>('autogas').checked = saved.autogas ?? false;
 $<HTMLSelectElement>('level').value = saved.level ?? '1';
 DRIVERS.forEach((d, i) => {
   const label = document.createElement('label'), input = document.createElement('input'), card = document.createElement('span');
-  const bar = document.createElement('i'), kind = document.createElement('small');
+  const face = document.createElement('img'), kind = document.createElement('small');
   label.className = 'driver';
   Object.assign(input, { type: 'radio', name: 'driver', value: String(i), checked: i === (saved.driver ?? 2) });
-  bar.style.background = hex(d.color);
+  face.src = FACES[i] ?? '';
+  face.alt = '';
+  card.style.setProperty('--cor', hex(d.color));
   kind.textContent = d.stats.weight < 8 ? 'leve, arranca rápido' : d.stats.weight > 12 ? 'pesado, corre mais' : 'equilibrado';
-  card.append(bar, d.name, kind);
+  card.append(face, d.name, kind);
   label.append(input, card);
   $('drivers').append(label);
 });
@@ -295,3 +299,4 @@ requestAnimationFrame(frame);
 
 declare global { interface Window { __kart: unknown } }
 window.__kart = { get race() { return race; }, get demo() { return demo; }, view, step };
+$('loading').remove();

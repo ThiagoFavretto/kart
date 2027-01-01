@@ -22,3 +22,10 @@ export const ICONS: Record<Item, string> = {
   plant: s('<path d="M24 47V30" stroke="#2f8f2f" stroke-width="5"/><path d="M24 44C14 44 8 40 7 34c8 0 14 3 17 10zM24 44c10 0 16-4 17-10-8 0-14 3-17 10z" fill="#49b649" stroke="#14233f" stroke-width="1.5"/><path d="M4 14C8 2 40 2 44 14L24 20z" fill="#7ed957" stroke="#14233f" stroke-width="2"/><path d="M4 22c4 13 36 13 40 0l-20-3z" fill="#c2287a" stroke="#14233f" stroke-width="2"/><path d="M9 14l3 6 3-7 4 7 5-5 5 5 4-7 3 7 3-6" fill="#fff" stroke="#14233f" stroke-width="1"/>'),
   coin: s('<circle cx="24" cy="24" r="20" fill="#ffc61a" stroke="#ff9d00" stroke-width="4"/><path d="M24 12l4 12-4 12-4-12z" fill="#fff6cf"/>'),
 };
+
+/** Troca os desenhos por fotos dos modelos; se a foto falhar, ficam os desenhos. */
+export const FACES: string[] = [];
+export function usePhotos(p: { pilotos: string[]; itens: Record<Item, string> }): void {
+  FACES.push(...p.pilotos);
+  for (const [k, url] of Object.entries(p.itens)) ICONS[k as Item] = `<img src="${url}" alt="">`;
+}

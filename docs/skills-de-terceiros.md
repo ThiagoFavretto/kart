@@ -18,5 +18,6 @@ Procuradas em [skills.sh](https://www.skills.sh/) em 01/01/2027. Regra: ler o SK
 | webapp-testing (anthropics) | confiável, mas exige Python; nosso teste já usa Playwright em Node |
 | as demais threejs-* (cloudai-x) | ocupam contexto com assunto que não usamos agora |
 | playwright-stealth-verify, anti-detect-browser | servem para burlar detecção de robôs; não têm uso aqui |
+| threejs-procedural-creatures, img2threejs, tinyworld-lowpoly, blender-3d-modeling | desenho 3D; motivos em `docs/visual.md` |
 
 Não lidas e por isso não instaladas: geradores de música e de sprites que dependem de serviço externo. O jogo usa som e modelos gerados por código.

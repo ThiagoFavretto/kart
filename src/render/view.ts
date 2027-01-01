@@ -3,30 +3,38 @@ import { type Kart, turboStage } from '../sim/kart.ts';
 import { wrapAngle } from '../sim/track.ts';
 import type { GameEvent, ThingKind, World } from '../sim/world.ts';
 import { kartModel, type KartModel, plantModel, SCALE, thingModel } from './models.ts';
-import { buildScenery } from './scenery.ts';
+import { Graos, Marcas } from './art/efeitos.ts';
+import { Acabamento, ajusta, ambiente, CEU } from './art/luz.ts';
+import { forma } from './art/loja.ts';
+import { pintura, TEMPO } from './art/material.ts';
+import { buildScenery, HAZE, type Scenery } from './scenery.ts';
 
 const STAGE_COLOR = [0xffffff, 0x3aa7ff, 0xff9a1f, 0xc04dff] as const;
-const PARTICLES = 700;
 
 interface Pose { x: number; y: number; z: number; yaw: number }
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(66, 1, 0.1, 1800);
-  private readonly sun = new THREE.DirectionalLight(0xfff2d6, 3);
+  private readonly camera = new THREE.PerspectiveCamera(66, 1, 0.2, 2600);
+  private readonly sun = new THREE.DirectionalLight(0xffeccc, 2.6);
   private world!: World;
   private me!: Kart;
   private race = new THREE.Group();
   private karts: KartModel[] = [];
   private before: Pose[] = [];
   private spin: number[] = [];
+  private flame: number[] = [];
   private lean: number[] = [];
   private plants: (ReturnType<typeof plantModel> & { bite: number })[] = [];
   private things = new Map<number, THREE.Group>();
   private boxes!: THREE.InstancedMesh;
+  private symbols!: THREE.InstancedMesh;
   private coins!: THREE.InstancedMesh;
-  private readonly sparks: Sparks;
+  private readonly sparks = new Graos();
+  private readonly marks = new Marcas();
+  private readonly finish: Acabamento;
+  private scenery: Scenery | null = null;
   private camYaw = 0;
   private camPos = new THREE.Vector3();
   private shake = 0;
@@ -35,22 +43,24 @@ export class View {
   private readonly tmp = new THREE.Object3D();
 
   constructor(canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
-    this.scene.fog = new THREE.Fog(0xbfe6fa, 160, 720);
-    this.scene.add(new THREE.HemisphereLight(0xd8f0ff, 0x7da35a, 1.7), this.sun, this.sun.target, this.race);
+    ajusta(this.renderer);
+    this.scene.environment = ambiente(this.renderer);
+    this.scene.environmentIntensity = 1;
+    this.scene.fog = new THREE.Fog(HAZE, 110, 900);
+    this.finish = new Acabamento(this.renderer, this.scene, this.camera);
+    this.scene.add(this.sun, this.sun.target, this.race);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     Object.assign(this.sun.shadow.camera, { left: -38, right: 38, top: 38, bottom: -38, near: 1, far: 160 });
-    this.sun.shadow.bias = -0.0006;
-    this.sun.shadow.normalBias = 0.04;
-    this.sparks = new Sparks();
-    this.scene.add(this.sparks.mesh);
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.03;
+    this.sun.shadow.radius = 2.5;
+    this.scene.add(this.marks.mesh, this.sparks.mesh);
     const fit = () => {
-      this.renderer.setSize(innerWidth, innerHeight, false);
+      this.finish.size(innerWidth, innerHeight);
       this.camera.aspect = innerWidth / innerHeight;
       this.camera.updateProjectionMatrix();
     };
@@ -61,9 +71,9 @@ export class View {
   load(world: World, me: Kart): void {
     this.world = world;
     this.me = me;
-    if (this.sceneryFor !== world.track) { this.scene.add(buildScenery(world.track)); this.sceneryFor = world.track; }
+    if (this.sceneryFor !== world.track) { if (this.scenery) this.scene.remove(this.scenery.group); this.scenery = buildScenery(world.track); this.scene.add(this.scenery.group); this.marks.limpa(); this.sceneryFor = world.track; }
     this.race.clear();
-    for (const m of [this.boxes, this.coins]) m?.dispose();
+    for (const m of [this.boxes, this.symbols, this.coins]) m?.dispose();
     this.things.clear();
     this.karts = world.karts.map((k) => {
       const m = kartModel(k.driver);
@@ -81,10 +91,12 @@ export class View {
     });
     this.spin = world.karts.map(() => 0);
     this.lean = world.karts.map(() => 0);
-    const gem = new THREE.BoxGeometry(1.5, 1.5, 1.5);
-    this.boxes = new THREE.InstancedMesh(gem, new THREE.MeshPhysicalMaterial({ map: boxFace(), transparent: true, opacity: 0.88, roughness: 0.1, emissive: 0xffffff, emissiveMap: boxFace(), emissiveIntensity: 0.12 }), world.track.boxes.length);
-    this.coins = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.55, 0.55, 0.14, 22).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xffd21f, metalness: 0.55, roughness: 0.25, emissive: 0xff9d00, emissiveIntensity: 0.3 }), world.track.coins.length);
-    for (const m of [this.boxes, this.coins]) { m.frustumCulled = false; m.castShadow = true; this.race.add(m); }
+    const n = world.track.boxes.length;
+    this.boxes = new THREE.InstancedMesh(forma('i_caixa.vidro'), GLASS, n);
+    this.symbols = new THREE.InstancedMesh(forma('i_caixa.simbolo'), SCULPT, n);
+    this.coins = new THREE.InstancedMesh(forma('i_moeda.tudo'), SCULPT, world.track.coins.length);
+    for (const m of [this.symbols, this.boxes, this.coins]) { m.frustumCulled = false; m.castShadow = true; this.race.add(m); }
+    this.boxes.renderOrder = 2;
     this.snapshot();
     this.camYaw = me.yaw;
     this.camPos.set(0, 0, 0);
@@ -99,28 +111,30 @@ export class View {
     const x = e.x * SCALE, y = e.y * SCALE + 0.5, z = e.z * SCALE;
     const mine = e.kart === this.me.id;
     switch (e.type) {
-      case 'hit': this.sparks.burst(x, y, z, 26, 0xffe066, 7); if (mine) this.shake = 1; break;
-      case 'explode': this.sparks.burst(x, y, z, 70, 0xff7b00, 15); this.sparks.burst(x, y, z, 40, 0x444444, 9); this.shake = Math.max(this.shake, Math.max(0, 1 - this.camPos.distanceTo(new THREE.Vector3(x, y, z)) / 40)); break;
-      case 'coin': this.sparks.burst(x, y + 0.5, z, 8, 0xffd21f, 4); break;
-      case 'box': this.sparks.burst(x, y + 0.6, z, 20, 0x9be7ff, 7); break;
+      case 'hit': this.sparks.burst(x, y + 0.4, z, 16, 0xffe066, 8, 'estrela', 0.3); this.sparks.burst(x, y, z, 10, 0xffffff, 3, 'fumaca', 0.5); if (mine) this.shake = 1; break;
+      case 'explode': this.sparks.burst(x, y, z, 26, 0x3d3a44, 9, 'fumaca', 1.7); this.sparks.burst(x, y, z, 34, 0xff6a13, 13, 'brilho', 1.3); this.sparks.burst(x, y, z, 50, 0xffc24a, 20); this.sparks.ring(x, y, z, 0xff9a3d, 16); this.shake = Math.max(this.shake, Math.max(0, 1 - this.camPos.distanceTo(new THREE.Vector3(x, y, z)) / 40)); break;
+      case 'coin': this.sparks.burst(x, y + 0.5, z, 7, 0xffd21f, 4, 'estrela', 0.22); break;
+      case 'box': for (const c of [0xff5d8f, 0xffd60a, 0x5dfdcb, 0x5aa9ff, 0xffffff]) this.sparks.burst(x, y + 0.6, z, 6, c, 8, 'caco', 0.17); this.sparks.burst(x, y + 0.6, z, 8, 0xffffff, 5, 'estrela', 0.3); break;
       case 'bite': this.plants[e.kart]!.bite = 1; break;
       case 'block': this.sparks.burst(x, y, z, 16, 0x9dffb0, 6); break;
-      case 'trick': this.sparks.burst(x, y + 0.4, z, 18, 0xfff275, 6); break;
-      case 'boost': this.sparks.burst(x, y, z, 10, STAGE_COLOR[e.value as 1] ?? 0xffffff, 5); break;
-      case 'use': if (e.item === 'wave') this.sparks.ring(x, y, z, 0x7df9ff); if (e.item === 'storm') this.sparks.burst(x, y + 2, z, 40, 0xe0aaff, 14); break;
+      case 'trick': this.sparks.burst(x, y + 0.4, z, 14, 0xfff275, 6, 'estrela', 0.28); break;
+      case 'boost': this.sparks.burst(x, y, z, 10, STAGE_COLOR[e.value as 1] ?? 0xffffff, 7); this.flame[e.kart] = STAGE_COLOR[e.value as 1] ?? 0xff8a1f; break;
+      case 'use': if (e.item === 'wave') this.sparks.ring(x, y, z, 0x7df9ff); if (e.item === 'storm') this.sparks.burst(x, y + 2, z, 50, 0xe0aaff, 16); break;
       case 'bump': if (mine) this.shake = Math.max(this.shake, 0.25); break;
     }
   }
 
   render(alpha: number, dt: number): void {
     this.time += dt;
+    TEMPO.value = this.time;
     const { world } = this;
     world.karts.forEach((k, i) => this.drawKart(k, i, alpha, dt));
     this.drawPickups();
     this.drawThings();
     this.sparks.step(dt);
     this.follow(alpha, dt);
-    this.renderer.render(this.scene, this.camera);
+    this.scenery?.update(this.camera.position);
+    this.finish.render(dt);
   }
 
   private drawKart(k: Kart, i: number, alpha: number, dt: number): void {
@@ -143,7 +157,10 @@ export class View {
     if (k.launched && k.trick) turn += Math.min(1, (this.time * 2.2) % 1) * Math.PI * 2;
     m.body.rotation.set(k.stop > 0 ? 0.12 : -Math.min(0.1, k.boost > 0 ? 0.08 : 0), turn, -this.lean[i]! * 0.3);
     m.body.position.y = k.offroad && Math.abs(k.speed) > 1 ? Math.random() * 0.09 : Math.sin(this.time * 34 + i) * 0.008;
-    m.head.rotation.y = steer * 0.35;
+    m.head.rotation.set(0, steer * 0.35, this.lean[i]! * 0.25 + Math.sin(this.time * 9 + i) * 0.012);
+    m.detail(Math.hypot(x * SCALE - this.camPos.x, z * SCALE - this.camPos.z) > 20);
+    m.body.visible = k.rocket <= 0;
+    if ((m.rocket.visible = k.rocket > 0)) m.rocket.rotation.z = Math.sin(this.time * 11) * 0.12;
     this.spin[i]! += k.speed * SCALE * 60 * dt / 0.34;
     for (const w of m.wheels) w.rotation.x = this.spin[i]!;
     for (const f of m.front) f.rotation.y = steer * 0.4;
@@ -151,10 +168,11 @@ export class View {
     m.root.scale.setScalar(size);
     m.root.visible = !(k.safe > 0 && k.stop <= 0 && k.star <= 0 && Math.floor(this.time * 14) % 2);
 
-    for (const f of m.flames) { f.visible = k.boost > 0 || k.rocket > 0; if (f.visible) f.scale.set(1, 1, 0.8 + Math.random() * 0.9); }
+    for (const f of m.flames) { f.mesh.visible = k.boost > 0; if (f.mesh.visible) { f.mesh.scale.z = 1.1 + Math.random() * 0.5; f.cor.set(this.flame[i] && k.boost > 0 ? this.flame[i]! : 0xff8a1f); } }
     if (k.star > 0) { m.tint.emissive.setHSL((this.time * 1.6) % 1, 1, 0.5); m.tint.emissiveIntensity = 1.1; } else m.tint.emissiveIntensity = 0;
-    m.shadow.position.set(x * SCALE, k.track.y * SCALE + 0.07, z * SCALE);
-    m.shadow.rotation.y = yaw;
+    m.shadow.position.set(x * SCALE, k.track.y * SCALE + 0.05, z * SCALE);
+    m.shadow.rotation.y = yaw + this.lean[i]!;
+    m.shadow.scale.set(2.5 * size, 1, 3.5 * size);
     m.shadow.visible = m.root.visible && (!k.track.fall || Math.abs(k.track.d) < k.track.w / 2);
     this.carry(m, k);
     const plant = this.plants[i]!;
@@ -163,7 +181,7 @@ export class View {
       // Bote: estica para a frente de boca aberta e fecha no fim.
       plant.bite = Math.max(0, plant.bite - dt * 3.2);
       const b = plant.bite, lunge = Math.sin(b * Math.PI), open = b > 0.45 ? 0.95 : b > 0 ? 0.06 : 0.28 + Math.sin(this.time * 5 + i) * 0.1;
-      plant.head.position.set(0, 0.72 - lunge * 0.2, 0.05 + lunge * 1.1);
+      plant.head.position.set(0, 0.78 - lunge * 0.2, 0.02 + lunge * 1.1);
       plant.upper.rotation.x = -open;
       plant.lower.rotation.x = open * 0.7;
     }
@@ -176,12 +194,21 @@ export class View {
     if (!near) return;
     if (k.drift && k.grounded) {
       const st = turboStage(k);
-      for (const s of [-14, 14]) if (Math.random() < 0.3 + st * 0.2) this.sparks.emit(...back(s, 16), st ? STAGE_COLOR[st] : 0xdddddd, st ? 2.5 + st : 1.2, st ? 0.1 + st * 0.03 : 0.22, 0.35, st ? 3 : 0.6);
+      const c = Math.cos(yaw + this.lean[i]!), n = Math.sin(yaw + this.lean[i]!);
+      for (const s of [-14, 14]) {
+        const [bx, by, bz] = [(x - n * 14 + c * s) * SCALE, k.track.y * SCALE, (z - c * 14 - n * s) * SCALE];
+        if (!k.offroad) this.marks.risca(`${i}/${s}`, bx, by + 0.03, bz, c, -n);
+        if (Math.random() < dt * 22) this.sparks.emit(bx, by + 0.15, bz, 0xe9edf5, 0.7, 0.28, 0.55, 0.8, 'fumaca');
+        if (!st) continue;
+        this.sparks.emit(bx, by + 0.16, bz, STAGE_COLOR[st], 0.1, 0.3 + st * 0.07, 0.09, 0);
+        for (let q = 0; q < st; q++) if (Math.random() < dt * 40) this.sparks.emit(bx, by + 0.12, bz, STAGE_COLOR[st], 2.2 + st * 0.8, 0.1 + st * 0.02, 0.4, 3.5 + st, 'faisca');
+      }
     }
-    if (k.offroad && Math.abs(k.speed) > 1.5 && Math.random() < 0.5) this.sparks.emit(...back(Math.random() * 28 - 14, 16), 0x9a7b45, 1.5, 0.26, 0.5, 2);
-    if (k.star > 0) this.sparks.emit(...back(Math.random() * 30 - 15, 0), new THREE.Color().setHSL(Math.random(), 1, 0.65).getHex(), 1.5, 0.16, 0.6, 2);
-    if (k.fire > 0 && Math.random() < 0.6) this.sparks.emit(...back(Math.random() > 0.5 ? 20 : -20, Math.random() * 30 - 15), Math.random() < 0.5 ? 0xff6a13 : 0xffd60a, 0.8, 0.16, 0.4, 2);
-    if (k.draft > 15 && k === this.me) this.sparks.emit(...back(Math.random() > 0.5 ? 22 : -22, -30), 0xffffff, 0.3, 0.06, 0.25, 0.2);
+    if (k.offroad && Math.abs(k.speed) > 1.5 && Math.random() < 0.5) this.sparks.emit(...back(Math.random() * 28 - 14, 16), 0xa98b58, 1.2, 0.34, 0.6, 1.6, 'fumaca');
+    if (k.star > 0) this.sparks.emit(...back(Math.random() * 30 - 15, 0), new THREE.Color().setHSL(Math.random(), 1, 0.6).getHex(), 1.5, 0.3, 0.6, 2, 'estrela');
+    if (k.fire > 0 && Math.random() < 0.6) this.sparks.emit(...back(Math.random() > 0.5 ? 20 : -20, Math.random() * 30 - 15), Math.random() < 0.5 ? 0xff6a13 : 0xffb020, 0.8, 0.3, 0.4, 2, 'brilho', -3);
+    if (k.draft > 15 && k === this.me) this.sparks.emit(...back(Math.random() > 0.5 ? 22 : -22, -30), 0xffffff, 0.3, 0.07, 0.25, 0.2, 'faisca');
+    if (k.rocket > 0) for (let q = 0; q < 2; q++) { this.sparks.emit(...back(0, 44), q ? 0xff8a1f : 0xffd23f, 1, 0.55, 0.3, 0.6, 'brilho', 0); this.sparks.emit(...back(0, 54), 0xf1f3f8, 0.9, 0.6, 0.34, 0.6, 'fumaca'); }
   }
 
   private carry(m: KartModel, k: Kart): void {
@@ -202,9 +229,13 @@ export class View {
       tmp.updateMatrix();
       mesh.setMatrixAt(i, tmp.matrix);
     };
-    track.boxes.forEach((b, i) => put(this.boxes, i, b.s, b.d, 1.25 + Math.sin(this.time * 2 + i) * 0.1, world.boxes[i]! > 0 ? 0 : b.double ? 1.35 : 1, 0.5));
+    track.boxes.forEach((b, i) => {
+      const up = 1.3 + Math.sin(this.time * 2 + i) * 0.1, size = world.boxes[i]! > 0 ? 0 : b.double ? 1.35 : 1;
+      put(this.boxes, i, b.s, b.d, up, size, 0.5);
+      put(this.symbols, i, b.s, b.d, up, size, 0);
+    });
     track.coins.forEach((c, i) => put(this.coins, i, c.s, c.d, 0.9, world.coins[i]! > 0 ? 0 : 1, 0));
-    this.boxes.instanceMatrix.needsUpdate = this.coins.instanceMatrix.needsUpdate = true;
+    this.boxes.instanceMatrix.needsUpdate = this.symbols.instanceMatrix.needsUpdate = this.coins.instanceMatrix.needsUpdate = true;
   }
 
   private drawThings(): void {
@@ -215,7 +246,9 @@ export class View {
       if (!g) { g = thingModel(e.kind); this.things.set(e.id, g); this.race.add(g); }
       g.position.set(e.x * SCALE, e.y * SCALE, e.z * SCALE);
       g.rotation.y = e.kind === 'disc' || e.kind === 'hunter' ? this.time * 12 : e.dir;
-      if (e.kind === 'fire') this.sparks.emit(e.x * SCALE, e.y * SCALE + 0.5, e.z * SCALE, 0xff7b00, 0.6, 0.16, 0.3, 0.8);
+      if (e.kind === 'fire') this.sparks.emit(e.x * SCALE, e.y * SCALE + 0.5, e.z * SCALE, Math.random() < 0.5 ? 0xff5a0a : 0xffb020, 0.5, 0.42, 0.32, 0.8, 'brilho', -2);
+      if (e.kind === 'bomb' && Math.random() < 0.7) this.sparks.emit(e.x * SCALE, e.y * SCALE + 1.35, e.z * SCALE, 0xffc24a, 1.2, 0.09, 0.35, 2.5, 'faisca');
+      (g.userData.bate as ((t: number) => void) | undefined)?.(this.time);
       if (e.kind === 'bomb') g.scale.setScalar(1 + Math.sin(this.time * 16) * 0.06);
     }
     for (const [id, g] of this.things) if (!seen.has(id)) { this.race.remove(g); this.things.delete(id); }
@@ -238,74 +271,25 @@ export class View {
     const fov = 66 + (k.boost > 0 || k.rocket > 0 ? 11 : 0);
     this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-dt * 6));
     this.camera.updateProjectionMatrix();
-    this.sun.position.set(x + 38, y + 62, z + 24);
+    this.sun.position.set(x, y, z).addScaledVector(CEU.sol, 80);
     this.sun.target.position.set(x, y, z);
   }
 
 }
 
-function boxFace(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = c.getContext('2d')!;
-  const grad = g.createLinearGradient(0, 0, 128, 128);
-  ['#ff5d8f', '#ffd60a', '#5dfdcb', '#3d8bfd', '#c04dff'].forEach((s, i) => grad.addColorStop(i / 4, s));
-  g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
-  g.strokeStyle = '#fff'; g.lineWidth = 12; g.strokeRect(6, 6, 116, 116);
-  // Estrela de quatro pontas, símbolo próprio.
-  g.fillStyle = '#fff';
-  g.beginPath();
-  for (let i = 0; i < 8; i++) { const r = i % 2 ? 13 : 42, a = (i * Math.PI) / 4; g.lineTo(64 + Math.sin(a) * r, 64 - Math.cos(a) * r); }
-  g.fill();
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-/** Partículas em uma única malha instanciada. */
-class Sparks {
-  readonly mesh: THREE.InstancedMesh;
-  private readonly p = Array.from({ length: PARTICLES }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1, size: 0 }));
-  private next = 0;
-  private readonly o = new THREE.Object3D();
-  private readonly c = new THREE.Color();
-
-  constructor() {
-    this.mesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ toneMapped: false }), PARTICLES);
-    this.mesh.frustumCulled = false;
-    for (let i = 0; i < PARTICLES; i++) this.mesh.setColorAt(i, this.c);
-  }
-
-  emit(x: number, y: number, z: number, color: number, speed: number, size: number, life: number, lift: number): void {
-    const i = this.next;
-    this.next = (i + 1) % PARTICLES;
-    const r = () => (Math.random() - 0.5) * 2 * speed;
-    Object.assign(this.p[i]!, { x, y, z, vx: r(), vy: Math.random() * lift, vz: r(), life, max: life, size });
-    this.mesh.setColorAt(i, this.c.set(color));
-    this.mesh.instanceColor!.needsUpdate = true;
-  }
-  burst(x: number, y: number, z: number, n: number, color: number, speed: number): void {
-    for (let i = 0; i < n; i++) this.emit(x, y, z, color, speed * 0.6, 0.12 + Math.random() * 0.16, 0.4 + Math.random() * 0.5, speed);
-  }
-  ring(x: number, y: number, z: number, color: number): void {
-    for (let i = 0; i < 60; i++) {
-      this.emit(x, y, z, color, 0, 0.25, 0.5, 0);
-      const q = this.p[(this.next + PARTICLES - 1) % PARTICLES]!, a = (i / 60) * Math.PI * 2;
-      q.vx = Math.cos(a) * 22; q.vz = Math.sin(a) * 22; q.vy = 2;
-    }
-  }
-  step(dt: number): void {
-    this.p.forEach((q, i) => {
-      if (q.life > 0) {
-        q.life -= dt;
-        q.vy -= 9 * dt;
-        q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
-      }
-      this.o.position.set(q.x, q.y, q.z);
-      this.o.scale.setScalar(q.life > 0 ? q.size * (q.life / q.max) : 0);
-      this.o.updateMatrix();
-      this.mesh.setMatrixAt(i, this.o.matrix);
-    });
-    this.mesh.instanceMatrix.needsUpdate = true;
-  }
-}
+const SCULPT = pintura({ contorno: 0.5 });
+/** Vidro da caixa de item: arco-íris que muda com o ângulo, claro nas bordas. */
+const GLASS = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, uniforms: { tempo: TEMPO },
+  vertexShader: `varying vec3 n, v, l;
+    void main(){ vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.); l = position; n = normalize(mat3(instanceMatrix) * normal); v = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader: `varying vec3 n, v, l; uniform float tempo;
+    void main(){ vec3 m = normalize(n), d = normalize(v); float f = pow(1. - abs(dot(m, d)), 2.2);
+      vec3 cor = .55 + .45 * cos(6.283 * ((l.x + l.y + l.z) * .33 + f * .5 + tempo * .18 + vec3(0., .33, .67)));
+      vec3 q = abs(l) / .72; float aresta = smoothstep(.78, .92, max(min(q.x, q.y), max(min(q.y, q.z), min(q.x, q.z))));
+      float brilho = pow(max(dot(reflect(-d, m), normalize(vec3(.5, .72, .42))), 0.), 40.);
+      gl_FragColor = vec4(mix(cor, vec3(1.), aresta * .65 + f * .25) + brilho, clamp(.38 + f * .4 + aresta * .5 + brilho, 0., 1.));
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+});

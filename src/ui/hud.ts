@@ -2,7 +2,7 @@ import { DRIVERS, FIRE_FRAMES, FPS, GOLD_FRAMES, LAPS, PLANT, STAR_FRAMES, STAR_
 import { ITEM_LABEL, ITEMS } from '../sim/items.ts';
 import type { Kart } from '../sim/kart.ts';
 import { lapOf, type Threat, type World } from '../sim/world.ts';
-import { ICONS } from './icons.ts';
+import { FACES, ICONS } from './icons.ts';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 export const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
@@ -143,6 +143,7 @@ export class Hud {
 export function dot(driver: number): HTMLElement {
   const d = document.createElement('span');
   d.className = 'dot';
-  d.style.background = hex(DRIVERS[driver]!.color);
+  d.style.backgroundColor = hex(DRIVERS[driver]!.color);
+  if (FACES[driver]) d.style.backgroundImage = `url(${FACES[driver]})`;
   return d;
 }

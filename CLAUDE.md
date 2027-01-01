@@ -5,6 +5,7 @@ Jogo de kart com itens, no navegador, para PC, com corrida online entre amigos. 
 ## Comandos
 - Jogo: `npm run dev`. Servidor de salas: `npm run server` (porta 8787).
 - Verificação completa: `npm run check`. Um teste: `npx vitest run tests/unit/kart.test.ts`
+- Modelos 3D (só ao mudar `tools/arte`): `npm run arte`
 - Teste jogando no Chrome: `npm run build` e `npm run e2e`
 
 ## Processo

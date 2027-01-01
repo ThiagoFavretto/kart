@@ -10,3 +10,4 @@ description: Cria ou escolhe modelos, cores, pistas, sons e músicas do jogo de 
 - Recursos de terceiros: CC0 ou licença que permita o uso. Registre arquivo, autor, link e licença em `docs/licencas.md` antes de adicionar.
 - Prefira gerar por código: pesa pouco e não traz licença.
 - Cada item e cada nível de faísca deve se distinguir também pela forma, não só pela cor.
+- Modelo 3D: siga a skill `modelando-em-codigo`.
