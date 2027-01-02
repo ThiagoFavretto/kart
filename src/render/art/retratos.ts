@@ -13,7 +13,17 @@ const ITENS: Record<Item, string[]> = {
   squid: ['i_lula'], ghost: ['i_fantasma'], boomerang: ['i_bumerangue'],
 };
 
-export function retratos(): { pilotos: string[]; itens: Record<Item, string> } {
+interface Fotos { pilotos: string[]; itens: Record<Item, string> }
+const CHAVE = 'kart-fotos';
+/** As fotos só mudam quando o jogo é publicado de novo: guarda as da versão atual. O endereço deste arquivo identifica a versão. */
+export function retratos(): Fotos {
+  if (import.meta.env.DEV) return fotografa();
+  try { const g = JSON.parse(localStorage.getItem(CHAVE) ?? 'null') as { versao: string; fotos: Fotos } | null; if (g?.versao === import.meta.url) return g.fotos; } catch { /* refaz abaixo */ }
+  const fotos = fotografa();
+  try { localStorage.setItem(CHAVE, JSON.stringify({ versao: import.meta.url, fotos })); } catch { /* sem espaço: refaz na próxima visita */ }
+  return fotos;
+}
+function fotografa(): Fotos {
   const r = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
   ajusta(r);
   const cena = new THREE.Scene(), cam = new THREE.PerspectiveCamera(24, 1, 0.1, 50), sol = new THREE.DirectionalLight(0xfff0d8, 2.8), mat = pintura({ contorno: 0.5 });

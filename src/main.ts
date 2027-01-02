@@ -104,6 +104,7 @@ function begin(entries: Entry[], me: number, seed: number, online: boolean, test
   demo = false;
   paused = false;
   view.load(world, kart);
+  view.largada();
   hud.load(world);
   test.start(testes ? world : null, kart);
   sound.startRace(kart);
@@ -344,6 +345,9 @@ let last = performance.now(), owed = 0;
 function frame(now: number): void {
   const dt = Math.min(0.25, (now - last) / 1000);
   last = now;
+  // Enquanto a placa prepara a pista, a última imagem fica na tela e a corrida espera.
+  if (!view.pronto) { if (!demo) hud.note('Preparando a pista…', 20); requestAnimationFrame(frame); return; }
+  $('loading').hidden = true;
   if (!paused) {
     owed += dt * FPS;
     for (; owed >= 1; owed--) step();
@@ -362,4 +366,3 @@ requestAnimationFrame(frame);
 
 declare global { interface Window { __kart: unknown } }
 window.__kart = { get race() { return race; }, get demo() { return demo; }, view, step, sound };
-$('loading').remove();

@@ -98,6 +98,8 @@ export function kartModel(driver: number): KartModel {
       if (far === longe) return;
       longe = far;
       for (const m of malhas) m.geometry = forma(m.userData.nome as string, far);
+      // De longe, a sombra dos braços se perde na do corpo.
+      for (const m of arms.malhas) m.castShadow = !far;
     },
   };
 }

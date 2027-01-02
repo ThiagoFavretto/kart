@@ -64,12 +64,17 @@ export class View {
   private sunk = false;
   private time = 0;
   private sceneryFor: unknown = null;
+  /** Falso enquanto a placa prepara a pista; até lá nada é desenhado e a corrida espera. */
+  pronto = false;
+  private vez = 0;
   private readonly tmp = new THREE.Object3D();
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
+    // Conferir cada programa obriga a placa a parar; só interessa durante o desenvolvimento.
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
     ajusta(this.renderer);
     preparaRuido(this.renderer);
     this.light = this.scene.environment = ambiente(this.renderer);
@@ -93,10 +98,14 @@ export class View {
     fit();
   }
 
+  /** Corrida de verdade, e não a do menu. */
+  largada(): void { this.finish.recomeca(); }
+
   load(world: World, me: Kart): void {
     this.world = world;
     this.me = me;
-    if (this.sceneryFor !== world.track) { if (this.scenery) this.scene.remove(this.scenery.group); this.scenery = buildScenery(world.track); this.scene.add(this.scenery.group); if (this.hazards) this.scene.remove(this.hazards.group); this.hazards = new Perigos(world.track, this.sparks); this.scene.add(this.hazards.group); this.sunk = false; this.climate(); { const t = world.track.theme, l = this.scenery.clima?.luz; if (l && !this.lights.has(t)) this.lights.set(t, ambiente(this.renderer, l)); this.scene.environment = this.lights.get(t) ?? this.light; } this.marks.limpa(); this.sceneryFor = world.track; }
+    const nova = this.sceneryFor !== world.track;
+    if (nova) { if (this.scenery) this.scene.remove(this.scenery.group); this.scenery = buildScenery(world.track); this.scene.add(this.scenery.group); if (this.hazards) this.scene.remove(this.hazards.group); this.hazards = new Perigos(world.track, this.sparks); this.scene.add(this.hazards.group); this.sunk = false; this.climate(); { const t = world.track.theme, l = this.scenery.clima?.luz; if (l && !this.lights.has(t)) this.lights.set(t, ambiente(this.renderer, l)); this.scene.environment = this.lights.get(t) ?? this.light; } this.marks.limpa(); this.sceneryFor = world.track; }
     this.race.clear();
     for (const m of [this.boxes, this.symbols, this.coins, this.coinsFar]) m?.dispose();
     this.things.clear();
@@ -135,6 +144,30 @@ export class View {
     this.snapshot();
     this.camYaw = me.yaw;
     this.camPos.set(0, 0, 0);
+    void this.prepara(nova);
+  }
+  /** Programas, texturas e modelos vão para a placa antes da largada, e não quando aparecem pela primeira vez na corrida. */
+  private async prepara(nova: boolean): Promise<void> {
+    const vez = ++this.vez;
+    if (!nova) { this.pronto = true; return; }
+    this.pronto = false;
+    // Peças que só surgem durante a corrida.
+    const extra = new THREE.Group(), some = pintura();
+    some.transparent = true;
+    extra.add(onda().mesh, itemModel('squid'), new THREE.Mesh(forma('i_moeda.tudo'), some));
+    this.scene.add(extra);
+    try { await this.finish.aquece(); } catch (e) { console.error(e); }
+    if (vez === this.vez) this.ensaia();
+    this.scene.remove(extra);
+    some.dispose();
+    if (vez === this.vez) this.pronto = true;
+  }
+  /** Um quadro com tudo à mostra, que ninguém vê: envia modelos e texturas de uma vez. */
+  private ensaia(): void {
+    const volta: [THREE.Object3D, boolean, boolean][] = [];
+    this.scene.traverse((o) => { volta.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
+    this.finish.ensaia();
+    for (const [o, v, f] of volta) { o.visible = v; o.frustumCulled = f; }
   }
 
   /** Guarda as posições antes de cada passo, para interpolar entre quadros. */
