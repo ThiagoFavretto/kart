@@ -8,7 +8,7 @@ import { handModel, itemModel, kartModel, type KartModel, plantModel, SCALE, thi
 import { Graos, Marcas, onda } from './art/efeitos.ts';
 import { Acabamento, ajusta, ambiente, CEU } from './art/luz.ts';
 import { forma } from './art/loja.ts';
-import { pintura, preparaRuido, TEMPO } from './art/material.ts';
+import { pintura, preparaRuido, SOMBRA_COPIAS, TEMPO } from './art/material.ts';
 import { Perigos } from './perigos.ts';
 import { buildScenery, HAZE, type Scenery } from './scenery.ts';
 
@@ -139,7 +139,7 @@ export class View {
     this.coinsFar = new THREE.InstancedMesh(forma('i_moeda.tudo', true), SCULPT, world.track.coins.length);
     const lugar = ({ s, d, b }: Spot) => { const p = world.track.place(s, d, b); return new THREE.Vector3(p.x, p.y, p.z).multiplyScalar(SCALE); };
     this.spots = { boxes: world.track.boxes.map(lugar), coins: world.track.coins.map(lugar) };
-    for (const m of [this.symbols, this.boxes, this.coins, this.coinsFar]) { m.frustumCulled = false; m.castShadow = true; this.race.add(m); }
+    for (const m of [this.symbols, this.boxes, this.coins, this.coinsFar]) { m.frustumCulled = false; m.castShadow = true; m.customDepthMaterial = SOMBRA_COPIAS.lisa; this.race.add(m); }
     this.boxes.renderOrder = 2;
     this.snapshot();
     this.camYaw = me.yaw;

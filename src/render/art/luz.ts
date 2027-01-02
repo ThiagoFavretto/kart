@@ -79,7 +79,8 @@ export class Acabamento {
     r.setRenderTarget(this.composer.renderTarget1);
     const pronto = r.compileAsync(this.cena, this.cam);
     r.setRenderTarget(antes);
-    await pronto;
+    // Com a placa muito ocupada o aviso de pronto pode não chegar nunca; depois do limite a corrida segue, e o que faltar é preparado ao desenhar.
+    await Promise.race([pronto, new Promise((r) => setTimeout(r, LIMITE))]);
   }
   /** Desenha sem mostrar na tela. */
   ensaia(): void { this.composer.renderToScreen = false; this.composer.render(0); this.composer.renderToScreen = true; }
@@ -106,4 +107,6 @@ export class Acabamento {
   }
 }
 const CHAVE = 'kart-nivel';
+/** Espera máxima pela preparação da placa, em ms (decisão nossa). */
+const LIMITE = 4000;
 function lido(): number { try { const n = Number(localStorage.getItem(CHAVE)); return n >= 0 && n <= 3 ? Math.floor(n) : 0; } catch { return 0; } }

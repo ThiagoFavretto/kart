@@ -30,6 +30,9 @@ export function pintura(o: { balanco?: boolean; contorno?: number } = {}): Pintu
   m.customProgramCacheKey = () => `pintura${o.balanco ? 1 : 0}`;
   return m;
 }
+/** Sombra das cópias. Dividir o material de sombra com as peças soltas faria o Three.js trocar de programa a cada desenho. */
+export const SOMBRA_COPIAS = { lisa: new THREE.MeshDepthMaterial(), colorida: new THREE.MeshDepthMaterial() };
+
 export const TEMPO = { value: 0 };
 
 const SORTEIO = 'fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453)';

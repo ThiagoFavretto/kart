@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { BASE, type Sample, type Track, VERGE } from '../sim/track.ts';
 import { forma } from './art/loja.ts';
 import { CEU } from './art/luz.ts';
-import { GRAMA, pintura, RUIDO, TEMPO } from './art/material.ts';
+import { GRAMA, pintura, RUIDO, SOMBRA_COPIAS, TEMPO } from './art/material.ts';
 import { buildIslands } from './ilhas.ts';
 import { buildRuins } from './ruinas.ts';
 import { buildVolcano } from './vulcao.ts';
@@ -412,6 +412,14 @@ export function gate(track: Track): THREE.Object3D {
 
 // ---------- cópias ----------
 export interface MataOpcoes { mat?: THREE.Material; some?: number; perto?: number; sombra?: boolean; cores?: number[]; fixa?: boolean; /** Lado do bloco, em metros. */ bloco?: number }
+/** Cópias com cor própria usam um gêmeo do material: o mesmo material com e sem cor trocaria de programa várias vezes por quadro. */
+const GEMEOS = new WeakMap<THREE.Material, THREE.Material>();
+function gemeo(m: THREE.Material): THREE.Material {
+  if (!(m instanceof THREE.MeshStandardMaterial)) return m;
+  let g = GEMEOS.get(m);
+  if (!g) { g = m.clone(); g.userData = m.userData; g.onBeforeCompile = m.onBeforeCompile; g.customProgramCacheKey = m.customProgramCacheKey; GEMEOS.set(m, g); }
+  return g;
+}
 interface Bloco { c: THREE.Vector3; r: number; perto: THREE.InstancedMesh; longe: THREE.InstancedMesh; m: Float32Array; cor: Float32Array | null; /** Quais cópias estão detalhadas. */ quais: Uint8Array; n: number }
 /** Muitas cópias de um modelo, em blocos que somem com a distância. Dentro do bloco, só as cópias próximas usam o modelo detalhado. */
 export class Mata {
@@ -422,11 +430,12 @@ export class Mata {
     this.o = o;
     const mapa = new Map<string, THREE.Matrix4[]>(), L = o.bloco ?? 48;
     for (const s of spots) { const k = `${Math.floor(s.elements[12] / L)},${Math.floor(s.elements[14] / L)}`; (mapa.get(k) ?? mapa.set(k, []).get(k)!).push(s); }
-    const cor = new THREE.Color();
+    const cor = new THREE.Color(), mat = o.cores ? gemeo(o.mat ?? MODELO) : o.mat ?? MODELO;
     for (const lista of mapa.values()) {
       const cria = (longe: boolean) => {
-        const m = new THREE.InstancedMesh(forma(nome, longe), o.mat ?? MODELO, lista.length);
+        const m = new THREE.InstancedMesh(forma(nome, longe), mat, lista.length);
         lista.forEach((s, i) => { m.setMatrixAt(i, s); if (o.cores) m.setColorAt(i, cor.set(o.cores[(i * 7 + lista.length) % o.cores.length]!)); });
+        m.customDepthMaterial = o.cores ? SOMBRA_COPIAS.colorida : SOMBRA_COPIAS.lisa;
         m.castShadow = (o.sombra ?? true) && !longe; m.receiveShadow = true; m.visible = false;
         m.computeBoundingSphere();
         this.group.add(m);

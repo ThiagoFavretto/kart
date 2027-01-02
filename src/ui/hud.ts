@@ -21,10 +21,12 @@ export class Hud {
   private readonly fundo = document.createElement('canvas');
   private tela: CanvasRenderingContext2D | null = null;
   private frame = 0;
+  private linhas: HTMLElement[] = [];
   private readonly ink = new Ink();
 
   load(world: World): void {
     this.last.clear();
+    this.linhas = [];
     $('big').textContent = $('note').textContent = '';
     $('danger').replaceChildren();
     this.ink.show(0);
@@ -112,11 +114,11 @@ export class Hud {
   private order(world: World, me: Kart): void {
     const list = [...world.karts].sort((a, b) => a.place - b.place);
     this.set('order', list.map((k) => k.id).join(), () => {
+      // As linhas são reaproveitadas: refazer cada rosto a cada ultrapassagem custa caro.
       $('order').replaceChildren(...list.map((k) => {
-        const li = document.createElement('li'), b = document.createElement('b');
-        b.textContent = String(k.place);
-        li.append(b, dot(k.driver), k.name);
-        li.classList.toggle('me', k === me);
+        const li = (this.linhas[k.id] ??= document.createElement('li'));
+        if (!li.firstChild) { li.append(document.createElement('b'), dot(k.driver), k.name); li.classList.toggle('me', k === me); }
+        li.firstChild!.textContent = String(k.place);
         return li;
       }));
     });
