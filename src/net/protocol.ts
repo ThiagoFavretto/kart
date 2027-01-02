@@ -1,26 +1,34 @@
 import { type Item, ITEMS } from '../sim/items.ts';
 import { type Kart, type Slot, turboStage } from '../sim/kart.ts';
 import { type ThingKind, THINGS, type GameEvent, type World } from '../sim/world.ts';
+import type { Montagem } from '../sim/pecas.ts';
 import { wrapAngle } from '../sim/track.ts';
 
 /** Aumente ao mudar qualquer mensagem. */
-export const PROTOCOL = 9;
+export const PROTOCOL = 10;
 export const SNAPSHOT_EVERY = 3;
 export const NAME_MAX = 14;
 
-export interface LobbyPlayer { id: number; name: string; driver: number; host: boolean }
-export interface RaceEntry { name: string; driver: number; player: number | null }
+export interface LobbyPlayer { id: number; name: string; driver: number; parts: Montagem; host: boolean }
+export interface RaceEntry { name: string; driver: number; parts: Montagem; player: number | null }
+/** O que o líder escolhe; todos veem. `bots`: adversários do computador. */
+export interface Setup { track: number; bots: number }
 
 export type ClientMessage =
-  | { t: 'create' | 'join'; v: number; code?: string; name: string; driver: number }
-  /** `bots`: adversários do computador. */
-  | { t: 'start'; level: number; track: number; bots: number }
+  | { t: 'create' | 'join'; v: number; code?: string; name: string; driver: number; parts: Montagem }
+  /** Troca de piloto ou de peças dentro da sala. */
+  | { t: 'kart'; driver: number; parts: Montagem }
+  | { t: 'setup' } & Setup
+  | { t: 'start'; level: number } & Setup
   /** A pista carregou e já está na tela. */
-  | { t: 'ready' };
+  | { t: 'ready' }
+  /** Mede a ida e volta; `n` volta igual. */
+  | { t: 'ping'; n: number };
 export type ServerMessage =
-  | { t: 'lobby'; code: string; you: number; players: LobbyPlayer[]; racing: boolean }
+  | { t: 'lobby'; code: string; you: number; players: LobbyPlayer[]; racing: boolean; setup: Setup }
   | { t: 'start'; entries: RaceEntry[]; you: number; seed: number; track: number }
   | { t: 'events'; list: GameEvent[] }
+  | { t: 'pong'; n: number }
   | { t: 'end' }
   | { t: 'error'; code: 'version' | 'room' | 'full' | 'racing' | 'message' };
 
@@ -29,7 +37,7 @@ export interface KartState {
   drift: number; stage: number; boost: boolean; star: boolean; rocket: boolean; shrink: boolean; stop: boolean; item: boolean; back: boolean; ahead: boolean; respawn: boolean; plant: boolean; fire: boolean; ghost: boolean; ink: boolean; pick: number;
 }
 export interface SnapKart extends KartState { coins: number; slots: (Slot | null)[]; held: Item | null; place: number; uses: number; prog: number; finish: number | null }
-export interface SnapThing { id: number; kind: ThingKind; x: number; y: number; z: number; dir: number; target: number }
+export interface SnapThing { id: number; kind: ThingKind; x: number; y: number; z: number; dir: number; target: number; owner: number }
 export interface Snapshot { t: number; karts: SnapKart[]; things: SnapThing[]; boxes: boolean[]; coins: boolean[] }
 
 const STATE_BYTES = 17;
@@ -89,7 +97,7 @@ export function encodeSnapshot(w: World): ArrayBuffer {
   }
   for (const e of w.things) {
     v.setUint16(o, e.id & 65535); v.setUint8(o + 2, THINGS.indexOf(e.kind));
-    v.setFloat32(o + 3, e.x); v.setFloat32(o + 7, e.z); v.setInt16(o + 11, clamp16(e.y * 20)); v.setInt16(o + 13, angle(e.dir)); v.setUint8(o + 15, e.target + 1);
+    v.setFloat32(o + 3, e.x); v.setFloat32(o + 7, e.z); v.setInt16(o + 11, clamp16(e.y * 20)); v.setInt16(o + 13, angle(e.dir)); v.setUint8(o + 15, (e.target + 1) | (e.owner << 4));
     o += THING_BYTES;
   }
   w.boxes.forEach((x, i) => { if (x <= 0) v.setUint8(o + (i >> 3), v.getUint8(o + (i >> 3)) | (1 << (i & 7))); });
@@ -115,7 +123,7 @@ export function decodeSnapshot(b: ArrayBuffer): Snapshot {
     karts.push({ ...readState(v, o), coins: cp & 15, place: cp >> 4, uses, slots, held, prog: v.getFloat32(p), finish: fin < 0 ? null : fin });
   }
   for (let i = 0; i < nt; i++, o += THING_BYTES) {
-    things.push({ id: v.getUint16(o), kind: THINGS[v.getUint8(o + 2)]!, x: v.getFloat32(o + 3), z: v.getFloat32(o + 7), y: v.getInt16(o + 11) / 20, dir: (v.getInt16(o + 13) / 32767) * Math.PI, target: v.getUint8(o + 15) - 1 });
+    things.push({ id: v.getUint16(o), kind: THINGS[v.getUint8(o + 2)]!, x: v.getFloat32(o + 3), z: v.getFloat32(o + 7), y: v.getInt16(o + 11) / 20, dir: (v.getInt16(o + 13) / 32767) * Math.PI, target: (v.getUint8(o + 15) & 15) - 1, owner: v.getUint8(o + 15) >> 4 });
   }
   const flags = (n: number) => {
     const out = Array.from({ length: n }, (_, i) => !!(v.getUint8(o + (i >> 3)) & (1 << (i & 7))));

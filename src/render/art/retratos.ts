@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Item } from '../../sim/items.ts';
-import { forma } from './loja.ts';
+import { ASAS, CARROS, RODAS } from '../../sim/pecas.ts';
+import { forma, tingida } from './loja.ts';
 import { ajusta, ambiente } from './luz.ts';
 import { pintura } from './material.ts';
 import { CABECA } from './medidas.ts';
@@ -13,7 +14,7 @@ const ITENS: Record<Item, string[]> = {
   squid: ['i_lula'], ghost: ['i_fantasma'], boomerang: ['i_bumerangue'],
 };
 
-interface Fotos { pilotos: string[]; itens: Record<Item, string> }
+interface Fotos { pecas: readonly string[][]; pilotos: string[]; itens: Record<Item, string> }
 const CHAVE = 'kart-fotos';
 /** As fotos só mudam quando o jogo é publicado de novo: guarda as da versão atual. O endereço deste arquivo identifica a versão. */
 export function retratos(): Fotos {
@@ -53,9 +54,11 @@ function fotografa(): Fotos {
     } else nomes.forEach((n, i) => { const m = poe(`${n}.tudo`); if (nomes.length > 1) { m.position.set((i - 1) * 0.62, i === 1 ? 0 : -0.12, i === 1 ? 0.3 : 0); m.rotation.z = (1 - i) * 0.22; } });
     return [item, foto(160, item === 'rocket' || item === 'fire' ? 1.0 : item === 'coin' ? 0.3 : item === 'star' ? 0.25 : 0.5, item === 'coin' || item === 'star' ? 0.05 : item === 'boomerang' ? 1.1 : 0.28, 0.72)];
   })) as Record<Item, string>;
+  // As peças aparecem nas cores de um piloto só; o kart montado, ao lado, mostra as certas.
+  const pecas = ([[CARROS, 'carro', 0.7, 0.3, 0.8], [RODAS, 'roda', 1.1, 0.12, 0.86], [ASAS, 'asa', 0.45, 0.1, 0.7]] as const).map(([l, n, a, s, f]) => l.map((_, i) => { grupo.add(new THREE.Mesh(tingida(`${n}${i}.tudo`, 3), mat)); return foto(192, a, s, f); }));
   cena.environment.dispose();
   mat.dispose();
   r.dispose();
   r.forceContextLoss();
-  return { pilotos, itens };
+  return { pecas, pilotos, itens };
 }

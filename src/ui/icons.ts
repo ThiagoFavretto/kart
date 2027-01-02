@@ -31,7 +31,10 @@ export const ICONS: Record<Item, string> = {
 
 /** Troca os desenhos por fotos dos modelos; se a foto falhar, ficam os desenhos. */
 export const FACES: string[] = [];
-export function usePhotos(p: { pilotos: string[]; itens: Record<Item, string> }): void {
+/** Fotos dos carros, rodas e paraquedas. */
+export const PECAS: string[][] = [[], [], []];
+export function usePhotos(p: { pecas: readonly string[][]; pilotos: string[]; itens: Record<Item, string> }): void {
   FACES.push(...p.pilotos);
+  p.pecas.forEach((l, i) => PECAS[i]!.push(...l));
   for (const [k, url] of Object.entries(p.itens)) ICONS[k as Item] = `<img src="${url}" alt="">`;
 }

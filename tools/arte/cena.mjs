@@ -17,6 +17,7 @@ try {
   await p.waitForTimeout(600);
   await p.screenshot({ path: pasta + '/menu.png' });
   await p.click('#solo');
+  await p.click('#race');
   await p.waitForFunction(() => !window.__kart.demo && window.__kart.race.world.t > -200);
   for (const ponto of pontos) {
     const [nome, s, d = '0', v = '7', ...cod] = ponto.split(':');

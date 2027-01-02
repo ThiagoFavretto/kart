@@ -1,6 +1,5 @@
 import { caixa, cap, cil, corta, elips, esfera, espelha, type F, faixa, gira, infla, inter, mistura, type Modelo, peca, type Peca, plano, rugas, toro, tubo, une, type V } from '../sdf.ts';
 import { BRACO, LARGO } from '../../../src/render/art/medidas.ts';
-import { type Estilo, kart } from './karts.ts';
 
 /** Cabeças ficam em torno da origem, olhando para +z. Corpos usam as medidas do kart. */
 const fino = { h: 0.01, erro: 0.0011 }, pele = { rug: 0.58, h: 0.014, erro: 0.0011 };
@@ -247,15 +246,4 @@ const raioPlano = (x: number, y: number) => Math.min(
   seg(x, y, 0.06, 0.16, -0.04, 0.0) - 0.035, seg(x, y, -0.04, 0.0, 0.05, 0.01) - 0.03, seg(x, y, 0.05, 0.01, -0.05, -0.16) - 0.022);
 const seg = (x: number, y: number, a: number, b: number, c: number, d: number) => { const h = Math.max(0, Math.min(1, ((x - a) * (c - a) + (y - b) * (d - b)) / ((c - a) ** 2 + (d - b) ** 2))); return Math.hypot(x - a - (c - a) * h, y - b - (d - b) * h); };
 
-const ESTILOS: Estilo[] = [
-  { base: 0xffc21f, trim: 0xfff7ec, extra: 0xd62839, aro: 0xd62839, tipo: 'leve' },
-  { base: 0x36a364, trim: 0xf2e2ab, extra: 0xe4572e, aro: 0xf2e2ab, tipo: 'leve' },
-  { base: 0xff4f87, trim: 0xffffff, extra: 0xffc61a, aro: 0xffffff, tipo: 'media' },
-  { base: 0x2f7df6, trim: 0xe9eef7, extra: 0xffc61a, aro: 0xffc61a, tipo: 'media' },
-  { base: 0xe02f2a, trim: 0x2b2d42, extra: 0xffb01f, aro: 0xffb01f, tipo: 'pesada' },
-  { base: 0x6d4bb0, trim: 0x8ed12f, extra: 0xffc61a, aro: 0x8ed12f, tipo: 'pesada' },
-];
-export const pilotos = (): Record<string, Modelo> => Object.fromEntries([pipoca, jabuti, lina, faisca, brasa, trovao].map((f, i) => {
-  const m = f(), k = kart(ESTILOS[i]!);
-  return [`piloto${i}`, { corpo: [...k.corpo!, ...m.corpo!], cabeca: m.cabeca!, braco: m.braco!, mao: m.mao!, roda: k.roda! }];
-}));
+export const pilotos = (): Record<string, Modelo> => Object.fromEntries([pipoca, jabuti, lina, faisca, brasa, trovao].map((f, i) => [`piloto${i}`, f()]));

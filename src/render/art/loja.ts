@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CORES, MARCA } from './medidas.ts';
 import url from './modelos.bin?url';
 
 /** Modelos esculpidos por tools/arte. Gere de novo com `npm run arte`. */
@@ -40,6 +41,53 @@ export function forma(nome: string, longe = false): THREE.BufferGeometry {
     g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(dados, o + no.v * 4, no.v * 3), 3, true));
     g.computeBoundingSphere(); g.computeBoundingBox();
   }
+  prontas.set(chave, g);
+  return g;
+}
+
+const ATRIBUTOS = ['position', 'normal', 'color', 'mat'] as const;
+/** As cores de MARCA viram as do piloto. Canais puros, de 0 a 65535, não se confundem com nenhuma outra cor dos modelos. */
+function tinge(g: THREE.BufferGeometry, piloto: number): THREE.BufferAttribute {
+  const cor = (g.getAttribute('color').array as Uint16Array).slice(), c = new THREE.Color();
+  const troca = new Map(Object.entries(MARCA).map(([k, m]) => { c.setHex(CORES[piloto]![k as keyof typeof MARCA]); return [(m >> 16 ? 1 : 0) | ((m >> 8) & 255 ? 2 : 0) | (m & 255 ? 4 : 0), [c.r, c.g, c.b].map((x) => Math.round(x * 65535))] as const; }));
+  for (let i = 0; i < cor.length; i += 3) {
+    const [r, v, a] = [cor[i]!, cor[i + 1]!, cor[i + 2]!];
+    if ([r, v, a].some((x) => x !== 0 && x !== 65535)) continue;
+    const nova = troca.get((r ? 1 : 0) | (v ? 2 : 0) | (a ? 4 : 0));
+    if (nova) cor.set(nova, i);
+  }
+  return new THREE.BufferAttribute(cor, 3, true);
+}
+/** Peça do kart nas cores do piloto. */
+export function tingida(nome: string, piloto: number, longe = false): THREE.BufferGeometry {
+  const chave = `${nome}/${piloto}${longe ? '*' : ''}`;
+  let g = prontas.get(chave);
+  if (g) return g;
+  const de = forma(nome, longe);
+  g = new THREE.BufferGeometry();
+  for (const a of ATRIBUTOS) g.setAttribute(a, a !== 'color' ? de.getAttribute(a) : longe ? tingida(nome, piloto).getAttribute(a) : tinge(de, piloto));
+  g.setIndex(de.index); g.boundingSphere = de.boundingSphere; g.boundingBox = de.boundingBox;
+  prontas.set(chave, g);
+  return g;
+}
+/** Piloto sentado no carro, em uma malha só: a escolha das peças não aumenta os desenhos por quadro. */
+export function montado(piloto: number, carro: number, longe = false): THREE.BufferGeometry {
+  const chave = `montado${piloto}.${carro}${longe ? '*' : ''}`;
+  let g = prontas.get(chave);
+  if (g) return g;
+  g = new THREE.BufferGeometry();
+  const a = forma(`piloto${piloto}.corpo`, longe), b = tingida(`carro${carro}.tudo`, piloto, longe), n = a.getAttribute('position').count;
+  if (longe) { const perto = montado(piloto, carro); for (const k of ATRIBUTOS) g.setAttribute(k, perto.getAttribute(k)); }
+  else for (const k of ATRIBUTOS) {
+    const p = a.getAttribute(k), q = b.getAttribute(k), T = p.array.constructor as new (n: number) => Float32Array;
+    const junto = new T(p.array.length + q.array.length);
+    junto.set(p.array); junto.set(q.array, p.array.length);
+    g.setAttribute(k, new THREE.BufferAttribute(junto, p.itemSize, p.normalized));
+  }
+  const i = a.index!.array, j = b.index!.array, idx = new Uint16Array(i.length + j.length);
+  idx.set(i); for (let t = 0; t < j.length; t++) idx[i.length + t] = j[t]! + n;
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.computeBoundingSphere(); g.computeBoundingBox();
   prontas.set(chave, g);
   return g;
 }

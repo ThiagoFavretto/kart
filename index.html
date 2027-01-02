@@ -17,7 +17,7 @@
   <div id="lap"></div>
   <div id="coins"></div>
   <div id="slots"><div class="slot"></div><div class="slot small"></div><div id="active" hidden></div></div>
-  <canvas id="map" width="360" height="360"></canvas>
+  <canvas id="map" width="720" height="720"></canvas>
   <ol id="order"></ol>
   <div id="danger" role="status"></div>
   <div id="big" role="status"></div>
@@ -37,43 +37,76 @@
 </aside>
 
 <main id="menu" class="screen">
-  <section class="panel">
-    <h1>Kart</h1>
-    <label>Seu nome <input id="name" maxlength="14" autocomplete="off" spellcheck="false"></label>
-    <fieldset id="drivers"><legend>Piloto</legend></fieldset>
-    <fieldset class="tracks"><legend>Pista</legend></fieldset>
-    <div class="options">
-      <label><input type="checkbox" id="assist"> Direção assistida</label>
-      <label><input type="checkbox" id="autogas"> Acelerar sozinho</label>
-      <label>Adversários
-        <select id="level"><option value="0">Calmos</option><option value="1" selected>Rápidos</option><option value="2">Ferozes</option></select>
-      </label>
+  <section class="casa">
+    <header><h1>Kart</h1><label>Seu nome <input id="name" maxlength="14" autocomplete="off" spellcheck="false"></label></header>
+    <div class="modos">
+      <section class="modo amigos">
+        <h2>Jogar com amigos</h2>
+        <p>Até 12 na mesma corrida. Crie uma sala e mande o link, ou entre com o código de quem criou.</p>
+        <button id="create" class="main">Criar sala</button>
+        <form id="join"><input id="code" maxlength="4" placeholder="Código" aria-label="Código da sala" autocomplete="off" spellcheck="false"><button>Entrar na sala</button></form>
+        <p id="status" role="status"></p>
+      </section>
+      <section class="modo sozinho">
+        <h2>Jogar sozinho</h2>
+        <p>Onze adversários do computador.</p>
+        <button id="solo">Escolher kart e pista</button>
+        <button id="tests" class="leve">Modo de testes: experimentar os poderes</button>
+      </section>
     </div>
-    <button id="solo" class="main">Correr contra o computador</button>
-    <button id="tests">Modo de testes: experimentar os poderes</button>
-    <div class="online">
-      <button id="create">Criar sala online</button>
-      <form id="join"><input id="code" maxlength="4" placeholder="Código" aria-label="Código da sala" autocomplete="off" spellcheck="false"><button>Entrar</button></form>
-    </div>
-    <p id="status" role="status"></p>
-    <details><summary>Controles</summary>
-      <div class="controls"></div>
-    </details>
-    <details><summary>Volume</summary><div class="volumes"></div></details>
-    <details><summary>Itens</summary><ul id="items"></ul></details>
+    <footer>
+      <details><summary>Controles</summary>
+        <div class="options"><label><input type="checkbox" id="assist"> Direção assistida</label><label><input type="checkbox" id="autogas"> Acelerar sozinho</label></div>
+        <div class="controls"></div>
+      </details>
+      <details><summary>Volume</summary><div class="volumes"></div></details>
+      <details><summary>Itens</summary><ul id="items"></ul></details>
+    </footer>
   </section>
 </main>
 
+<div id="prep" class="screen" hidden>
+  <section class="panel larga">
+    <header><h2>Corrida contra o computador</h2><button id="prep-back" class="leve">Voltar</button></header>
+    <div class="colunas">
+      <div id="prep-kart"></div>
+      <div class="lado">
+        <div id="prep-tracks"></div>
+        <label class="linha">Adversários <select id="level"><option value="0">Calmos</option><option value="1" selected>Rápidos</option><option value="2">Ferozes</option></select></label>
+        <button id="race" class="main">Correr</button>
+      </div>
+    </div>
+  </section>
+</div>
+
 <div id="lobby" class="screen" hidden>
-  <section class="panel">
-    <h2>Sala <span id="room"></span></h2>
-    <button id="copy">Copiar link de convite</button>
-    <ul id="players"></ul>
-    <fieldset class="tracks" id="lobby-tracks"><legend>Pista</legend></fieldset>
-    <div class="options" id="lobby-bots"><label>Adversários do computador <select id="bots"></select></label></div>
-    <p id="wait" role="status"></p>
-    <button id="go" class="main">Começar corrida</button>
-    <button id="leave">Sair da sala</button>
+  <section class="panel larga">
+    <header><h2>Sala <span id="room"></span></h2><button id="copy">Copiar link de convite</button><button id="leave" class="leve">Sair da sala</button></header>
+    <ul id="players" aria-label="Jogadores na sala"></ul>
+    <div class="colunas">
+      <div id="lobby-kart"></div>
+      <div class="lado">
+        <div id="lobby-tracks"></div>
+        <div id="lobby-lider">
+          <label class="linha">Karts do computador <select id="bots"></select></label>
+          <label class="linha">Dificuldade deles <select id="bots-level"><option value="0">Calmos</option><option value="1">Rápidos</option><option value="2">Ferozes</option></select></label>
+        </div>
+        <p id="wait" role="status"></p>
+        <button id="go" class="main">Começar corrida</button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div hidden>
+  <section id="garagem" aria-label="Seu kart">
+    <div class="palco"><canvas id="vitrine"></canvas><ul id="pontos"></ul></div>
+    <div class="pecas">
+      <fieldset id="drivers"><legend>Piloto</legend></fieldset>
+      <fieldset id="carro"><legend></legend></fieldset>
+      <fieldset id="rodas"><legend></legend></fieldset>
+      <fieldset id="asa"><legend></legend></fieldset>
+    </div>
   </section>
 </div>
 

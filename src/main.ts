@@ -3,21 +3,22 @@ import { ITEM_HELP, ITEM_LABEL, ITEMS } from './sim/items.ts';
 import type { Kart } from './sim/kart.ts';
 import { TRACKS } from './sim/pistas/index.ts';
 import { Track } from './sim/track.ts';
+import type { Montagem } from './sim/pecas.ts';
 import { type Entry, lapOf, World } from './sim/world.ts';
 import { CHANNELS, Sound } from './audio/sound.ts';
 import { NetClient, type OnlineRace } from './net/client.ts';
 import { cleanName, type ServerMessage } from './net/protocol.ts';
 import { View } from './render/view.ts';
-import { $, clock, dot, hex, Hud, outline } from './ui/hud.ts';
+import { $, clock, dot, hex, Hud } from './ui/hud.ts';
+import { Garagem, resumo } from './ui/garagem.ts';
+import { Mapas } from './ui/mapas.ts';
 import { retratos } from './render/art/retratos.ts';
-import { FACES, ICONS, usePhotos } from './ui/icons.ts';
+import { ICONS, usePhotos } from './ui/icons.ts';
 import { driving, onPause, readInput } from './ui/input.ts';
 import { TestPanel } from './ui/testes.ts';
 
 const SERVER = (import.meta.env.VITE_SERVER_URL as string | undefined) ?? (import.meta.env.DEV || location.hostname === 'localhost' ? `ws://${location.hostname}:8787` : '');
 const tracks = TRACKS.map((t) => new Track(t));
-/** Uma linha sobre cada pista, na ordem de TRACKS. */
-const TRACK_NOTE = ['curta, curvas abertas e uma ponte', 'longa, com voo de asa, lago e dois caminhos', 'lava, barras de fogo, gêiseres e martelos', 'selva, colossos que esmagam e pedras rolando', 'enorme: duas voltas, quatro voos e caminhos por cima e por baixo'];
 const view = new View($<HTMLCanvasElement>('view'));
 usePhotos(retratos());
 const hud = new Hud();
@@ -31,15 +32,16 @@ let testing = false;
 let paused = false;
 let net: NetClient | null = null;
 let lobby: Extract<ServerMessage, { t: 'lobby' }> | null = null;
+/** Este jogador lidera a sala: escolhe a pista e começa a corrida. */
+let lider = false;
 
 // ---------- preferências ----------
-const saved = JSON.parse(localStorage.getItem('kart') ?? '{}') as { name?: string; driver?: number; assist?: boolean; autogas?: boolean; level?: string; track?: number; bots?: number };
+const saved = JSON.parse(localStorage.getItem('kart') ?? '{}') as { name?: string; driver?: number; parts?: Montagem; assist?: boolean; autogas?: boolean; level?: string; track?: number; bots?: number };
 /** Quantos o computador dirige na sala; passando das vagas livres, completa a grade. */
 let bots = saved.bots ?? MAX_KARTS;
 let chosen = tracks[saved.track ?? 0] ? (saved.track ?? 0) : 0;
 const pref = {
   get name() { return cleanName($<HTMLInputElement>('name').value); },
-  get driver() { return Number(document.querySelector<HTMLInputElement>('input[name=driver]:checked')?.value ?? 2); },
   get assist() { return $<HTMLInputElement>('assist').checked; },
   get autogas() { return $<HTMLInputElement>('autogas').checked; },
   get level() { return Number($<HTMLSelectElement>('level').value); },
@@ -47,31 +49,19 @@ const pref = {
 $<HTMLInputElement>('name').value = saved.name ?? '';
 $<HTMLInputElement>('assist').checked = saved.assist ?? false;
 $<HTMLInputElement>('autogas').checked = saved.autogas ?? false;
-$<HTMLSelectElement>('level').value = saved.level ?? '1';
-DRIVERS.forEach((d, i) => {
-  const label = document.createElement('label'), input = document.createElement('input'), card = document.createElement('span');
-  const face = document.createElement('img'), kind = document.createElement('small');
-  label.className = 'driver';
-  Object.assign(input, { type: 'radio', name: 'driver', value: String(i), checked: i === (saved.driver ?? 2) });
-  face.src = FACES[i] ?? '';
-  face.alt = '';
-  card.style.setProperty('--cor', hex(d.color));
-  kind.textContent = d.stats.weight < 8 ? 'leve, arranca rápido' : d.stats.weight > 12 ? 'pesado, corre mais' : 'equilibrado';
-  card.append(face, d.name, kind);
-  label.append(input, card);
-  $('drivers').append(label);
-});
-const cards = [...document.querySelectorAll('.tracks')].flatMap((box, n) => tracks.map((track, i) => {
-  const label = document.createElement('label'), input = document.createElement('input'), card = document.createElement('span'), info = document.createElement('small');
-  label.className = 'track';
-  Object.assign(input, { type: 'radio', name: `track${n}`, checked: i === chosen });
-  input.addEventListener('change', () => { chosen = i; save(); for (const c of cards) c.input.checked = c.i === i; if (demo && !net) attract(); });
-  info.textContent = TRACK_NOTE[i]!;
-  card.append(outline(track), track.name, info);
-  label.append(input, card);
-  box.append(label);
-  return { i, input };
-}));
+$<HTMLSelectElement>('level').value = $<HTMLSelectElement>('bots-level').value = saved.level ?? '1';
+const garagem = new Garagem(saved.driver ?? 2, saved.parts, () => { save(); if (lobby) net?.send({ t: 'kart', driver: garagem.driver, parts: garagem.parts }); });
+/** Quem lidera a sala avisa os outros do que escolheu. */
+const avisa = () => { if (lider) net?.send({ t: 'setup', track: chosen, bots }); };
+const escolhe = (i: number) => {
+  chosen = i;
+  save();
+  mapas.mostra(i);
+  if (lider) { mapaSala.mostra(i); avisa(); }
+  if (demo) attract();
+};
+const mapas = new Mapas($('prep-tracks'), tracks, escolhe), mapaSala = new Mapas($('lobby-tracks'), tracks, escolhe);
+mapas.mostra(chosen);
 $('items').append(...ITEMS.map((item) => {
   const li = document.createElement('li'), text = document.createElement('span'), name = document.createElement('b');
   li.innerHTML = ICONS[item];
@@ -80,20 +70,24 @@ $('items').append(...ITEMS.map((item) => {
   li.append(text);
   return li;
 }));
-const save = () => localStorage.setItem('kart', JSON.stringify({ name: $<HTMLInputElement>('name').value, driver: pref.driver, assist: pref.assist, autogas: pref.autogas, level: String(pref.level), track: chosen, bots }));
+function save(): void { localStorage.setItem('kart', JSON.stringify({ name: $<HTMLInputElement>('name').value, driver: garagem.driver, parts: garagem.parts, assist: pref.assist, autogas: pref.autogas, level: String(pref.level), track: chosen, bots })); }
 $('menu').addEventListener('change', save);
+for (const [de, para] of [['level', 'bots-level'], ['bots-level', 'level']] as const) $(de).addEventListener('change', () => { $<HTMLSelectElement>(para).value = $<HTMLSelectElement>(de).value; save(); });
 
 // ---------- telas ----------
-type Screen = 'menu' | 'lobby' | 'pause' | 'results' | null;
+const TELAS = ['menu', 'prep', 'lobby', 'pause', 'results'] as const;
+type Screen = (typeof TELAS)[number] | null;
 function show(s: Screen): void {
-  for (const id of ['menu', 'lobby', 'pause', 'results']) $(id).hidden = id !== s;
+  if (s === 'prep' || s === 'lobby') garagem.vai($(`${s}-kart`));
+  for (const id of TELAS) $(id).hidden = id !== s;
   $('hud').hidden = demo;
+  $('again').textContent = net ? 'Voltar para a sala' : 'Correr de novo';
   // A tabela final ocupa o lugar da lista e do letreiro.
   for (const id of ['big', 'order', 'map']) $(id).hidden = s === 'results';
 }
 const status = (text: string) => { $('status').textContent = text; };
 
-function begin(entries: Entry[], me: number, seed: number, online: boolean, testes = false, track = chosen): void {
+function begin(entries: Entry[], me: number, seed: number, online: boolean, testes = false, track = chosen, jogadores: number[] = []): void {
   const world = new World(tracks[track] ?? tracks[0]!, entries, seed, { authority: !online, level: pref.level, endless: testes });
   testing = testes;
   // Sem contagem: o teste começa andando.
@@ -103,7 +97,7 @@ function begin(entries: Entry[], me: number, seed: number, online: boolean, test
   race = { world, me: kart, online: online && net ? net.attach(world, kart) : null, count: 4, lap: 1, wrong: 0, done: 0, alarm: 0 };
   demo = false;
   paused = false;
-  view.load(world, kart);
+  view.load(world, kart, jogadores);
   view.largada();
   hud.load(world);
   test.start(testes ? world : null, kart);
@@ -114,10 +108,10 @@ function begin(entries: Entry[], me: number, seed: number, online: boolean, test
 
 function solo(testes = false): void {
   const bots: Entry[] = Array.from({ length: MAX_KARTS - 1 }, (_, i) => {
-    const driver = (i + pref.driver + 1) % DRIVERS.length;
+    const driver = (i + garagem.driver + 1) % DRIVERS.length;
     return { name: DRIVERS[driver]!.name, driver, control: 'bot' };
   });
-  begin([...bots, { name: pref.name, driver: pref.driver, control: 'human' }], MAX_KARTS - 1, (Date.now() % 1e9) + 1, false, testes);
+  begin([...bots, { name: pref.name, driver: garagem.driver, parts: garagem.parts, control: 'human' }], MAX_KARTS - 1, (Date.now() % 1e9) + 1, false, testes);
 }
 
 /** Corrida só do computador, atrás do menu. */
@@ -137,6 +131,7 @@ function home(text = ''): void {
   net?.close();
   net = null;
   lobby = null;
+  lider = false;
   attract();
   show('menu');
   status(text);
@@ -167,7 +162,7 @@ function online(t: 'create' | 'join', code?: string): void {
     else if (s === 'closed') home('A conexão com a sala caiu. Crie ou entre em uma sala de novo.');
   };
   client.onMessage = (m) => { if (net === client) receive(m); };
-  void client.connect({ t, code, name: pref.name, driver: pref.driver });
+  void client.connect({ t, code, name: pref.name, driver: garagem.driver, parts: garagem.parts });
 }
 
 function receive(m: ServerMessage): void {
@@ -180,12 +175,18 @@ function receive(m: ServerMessage): void {
       break;
     case 'lobby':
       lobby = m;
+      {
+        const antes = lider;
+        lider = m.players.find((p) => p.host)?.id === m.you;
+        // Quem acabou de criar a sala traz as próprias escolhas; quem herdou a liderança segue com as que valiam.
+        if (lider && !antes) { if (m.players.length === 1) avisa(); else { chosen = m.setup.track; bots = m.setup.bots; } }
+      }
       status('');
       drawLobby();
-      if (demo) show('lobby');
+      if (demo && $('lobby').hidden) show('lobby');
       break;
     case 'start':
-      begin(m.entries.map((e, i) => ({ name: e.name, driver: e.driver, control: i === m.you ? 'human' : 'remote' })), m.you, m.seed, true, false, m.track);
+      begin(m.entries.map((e, i) => ({ name: e.name, driver: e.driver, parts: e.parts, control: i === m.you ? 'human' : 'remote' })), m.you, m.seed, true, false, m.track, m.entries.flatMap((e, i) => (e.player !== null && i !== m.you ? [i] : [])));
       break;
     case 'end':
       race.world.ended = true;
@@ -199,25 +200,39 @@ function receive(m: ServerMessage): void {
 
 function drawLobby(): void {
   if (!lobby) return;
-  const { you, players, code } = lobby;
+  const { you, players, code, setup } = lobby;
   const host = players.find((p) => p.host);
   $('room').textContent = code;
   $('players').replaceChildren(...players.map((p) => {
     const li = document.createElement('li');
-    li.append(dot(p.driver), p.name + (p.host ? ' (criou a sala)' : ''));
+    const texto = document.createElement('span'), nome = document.createElement('b'), kart = document.createElement('small');
+    nome.textContent = p.name;
+    kart.textContent = resumo(p.parts);
+    texto.append(nome, kart);
+    li.append(dot(p.driver), texto);
+    li.style.setProperty('--cor', hex(DRIVERS[p.driver]!.color));
+    if (p.host) { const l = document.createElement('em'); l.textContent = 'Líder'; li.append(l); }
     li.classList.toggle('me', p.id === you);
     return li;
-  }));
-  const mine = host?.id === you;
-  $('go').hidden = $('lobby-tracks').hidden = $('lobby-bots').hidden = !mine;
+  }), ...(players.length < MAX_KARTS ? [vaga(MAX_KARTS - players.length)] : []));
+  $('go').hidden = $('lobby-lider').hidden = !lider;
+  mapaSala.mostra(lider ? chosen : setup.track, lider);
   const free = MAX_KARTS - players.length, n = Math.min(bots, free);
   $('bots').replaceChildren(...Array.from({ length: free + 1 }, (_, i) => new Option(i === 0 ? 'Nenhum, só jogadores' : i === free ? `${i}, completa as ${MAX_KARTS} vagas` : String(i), String(i), i === n, i === n)));
-  $('wait').textContent = mine ? `Vão largar ${players.length + n} de ${MAX_KARTS} karts. Não precisa encher a sala.` : `Esperando ${host?.name ?? 'quem criou a sala'} começar.`;
+  $('wait').textContent = lider ? `Vão largar ${players.length + n} de ${MAX_KARTS} karts. Não precisa encher a sala.` : `${host?.name ?? 'O líder'} escolhe a pista e começa a corrida${setup.bots ? `, com ${Math.min(setup.bots, free)} karts do computador` : ''}. Enquanto isso, monte o seu kart.`;
+}
+function vaga(n: number): HTMLElement {
+  const li = document.createElement('li');
+  li.className = 'vaga';
+  li.textContent = n === 1 ? 'Mais 1 lugar' : `Mais ${n} lugares`;
+  return li;
 }
 
 // ---------- botões ----------
 const click = (id: string, run: () => void) => $(id).addEventListener('click', () => { sound.unlock(); run(); });
-click('solo', () => { save(); solo(); });
+click('solo', () => { save(); mapas.mostra(chosen); show('prep'); });
+click('race', () => { save(); solo(); });
+click('prep-back', () => show('menu'));
 click('tests', () => { save(); solo(true); });
 click('create', () => { save(); online('create'); });
 $('join').addEventListener('submit', (e) => {
@@ -239,6 +254,7 @@ $('bots').addEventListener('change', () => {
   // Quem escolhe completar continua completando se alguém entrar ou sair.
   bots = n && n === MAX_KARTS - (lobby?.players.length ?? 1) ? MAX_KARTS : n;
   save();
+  avisa();
   drawLobby();
 });
 click('go', () => net?.send({ t: 'start', level: pref.level, track: chosen, bots }));
@@ -275,7 +291,7 @@ function pause(on: boolean): void {
   show(on ? 'pause' : null);
   if (on) $('resume').focus();
 }
-driving.on = () => !demo && ['menu', 'lobby', 'pause', 'results'].every((id) => $(id).hidden);
+driving.on = () => !demo && TELAS.every((id) => $(id).hidden);
 onPause.run = () => pause($('pause').hidden === true);
 document.addEventListener('visibilitychange', () => { if (document.hidden && !demo && !race.online && race.me.finish === null) pause(true); });
 
@@ -361,7 +377,7 @@ function frame(now: number): void {
 attract();
 show('menu');
 const invite = new URLSearchParams(location.search).get('sala');
-if (invite) { $<HTMLInputElement>('code').value = invite.slice(0, 4).toUpperCase(); status('Você foi convidado. Escolha nome e piloto e clique em Entrar.'); }
+if (invite) { $<HTMLInputElement>('code').value = invite.slice(0, 4).toUpperCase(); status('Você foi convidado. Escreva seu nome e clique em Entrar na sala.'); }
 requestAnimationFrame(frame);
 
 declare global { interface Window { __kart: unknown } }

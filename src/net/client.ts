@@ -1,12 +1,14 @@
 import type { World } from '../sim/world.ts';
-import { hitKart, isWet, type Kart, takeGift, turboStage } from '../sim/kart.ts';
-import { noTrack, wrapAngle } from '../sim/track.ts';
+import { hitKart, isInvincible, isWet, type Kart, takeGift, turboStage } from '../sim/kart.ts';
+import type { Montagem } from '../sim/pecas.ts';
+import { noTrack } from '../sim/track.ts';
 import {
-  type ClientMessage, decodeSnapshot, encodeState, PROTOCOL, type ServerMessage, type Snapshot, type SnapKart, SNAPSHOT_EVERY,
+  type ClientMessage, decodeSnapshot, encodeState, PROTOCOL, type ServerMessage, type Snapshot, SNAPSHOT_EVERY,
 } from './protocol.ts';
+import { COMPENSA, Objetos, Previsao } from './previsao.ts';
 
-/** Atraso de exibição dos outros karts, em quadros: dois estados mais folga para a rede. */
-const DELAY = SNAPSHOT_EVERY * 2 + 2;
+/** De quantos em quantos quadros se mede a ida e volta até o servidor. */
+const PING = 30;
 const OWN_FROM_SERVER = new Set(['hit', 'block', 'coin', 'box', 'finish', 'explode', 'ink', 'steal', 'gift']);
 
 export type NetStatus = 'connecting' | 'waking' | 'open' | 'closed';
@@ -22,7 +24,7 @@ export class NetClient {
   constructor(url: string) { this.url = url; }
 
   /** O servidor grátis dorme: tenta de novo por até 2 minutos. */
-  async connect(hello: { t: 'create' | 'join'; code?: string; name: string; driver: number }): Promise<void> {
+  async connect(hello: { t: 'create' | 'join'; code?: string; name: string; driver: number; parts: Montagem }): Promise<void> {
     const started = Date.now();
     this.onStatus('connecting');
     while (!this.stopped) {
@@ -60,6 +62,7 @@ export class NetClient {
     if (typeof data !== 'string') { this.race?.push(decodeSnapshot(data)); return; }
     const m = JSON.parse(data) as ServerMessage;
     if (m.t === 'events') this.race?.events(m.list);
+    else if (m.t === 'pong') this.race?.pong(m.n);
     else this.onMessage(m);
   }
 
@@ -75,6 +78,12 @@ export class OnlineRace {
   private frame = 0;
   private draws = 0;
   private offset: number | null = null;
+  /** Ida e volta até o servidor, em quadros. */
+  private volta = 6;
+  private voltas: number[] = [];
+  private readonly vistas: Previsao[];
+  private readonly soltos = new Objetos();
+  private readonly nasceu = new Map<number, number>();
   private itemLatch = false;
   private usesSeen = 0;
   private usesWait = 0;
@@ -82,7 +91,7 @@ export class OnlineRace {
   private readonly world: World;
   private readonly me: Kart;
 
-  constructor(net: NetClient, world: World, me: Kart) { this.net = net; this.world = world; this.me = me; }
+  constructor(net: NetClient, world: World, me: Kart) { this.net = net; this.world = world; this.me = me; this.vistas = world.karts.map(() => new Previsao(world.track)); }
 
   push(s: Snapshot): void {
     this.snaps.push(s);
@@ -90,6 +99,10 @@ export class OnlineRace {
     const o = s.t - this.frame;
     // Sobe rápido e desce devagar: segue o pacote menos atrasado.
     this.offset = this.offset === null ? o : o > this.offset ? o : this.offset + (o - this.offset) * 0.02;
+    const la = this.frame + this.offset + this.volta, { length } = this.snaps, velho = this.snaps[Math.max(0, length - 5)]!, antes = this.snaps[length - 2];
+    s.karts.forEach((q, i) => { if (i !== this.me.id) this.vistas[i]!.recebe(s.t, q, velho.karts[i]!, (antes ?? s).karts[i]!, la); });
+    for (const e of s.things) if (!this.nasceu.has(e.id)) this.nasceu.set(e.id, this.frame);
+    this.soltos.recebe(la, s, antes);
     const { world, me } = this;
     s.boxes.forEach((up, i) => { world.boxes[i] = up ? 0 : 1; });
     s.coins.forEach((up, i) => { world.coins[i] = up ? 0 : 1; });
@@ -109,6 +122,15 @@ export class OnlineRace {
         if (q.uses !== (me.uses & 255)) { me.uses = this.usesSeen = q.uses; me.held = q.held; }
       }
     }
+  }
+
+  /** Resposta a um `ping`. Vale a mediana das últimas: um pacote preso não muda a conta. */
+  pong(n: number): void {
+    this.voltas.push(Math.max(0, Math.min(COMPENSA, this.frame - n)));
+    if (this.voltas.length > 7) this.voltas.shift();
+    const meio = [...this.voltas].sort((a, b) => a - b)[this.voltas.length >> 1]!;
+    // Muda aos poucos, para ninguém saltar na tela.
+    this.volta += this.voltas.length < 3 ? meio - this.volta : Math.max(-1, Math.min(1, meio - this.volta));
   }
 
   events(list: World['events']): void {
@@ -132,6 +154,7 @@ export class OnlineRace {
   /** Chamado antes de cada passo local. */
   before(): void {
     this.frame++;
+    if (this.frame % PING === 1) this.net.send({ t: 'ping', n: this.frame });
     this.itemLatch ||= this.me.input.item;
     if (this.offset === null) return;
     // Na contagem, o relógio daqui acompanha o do servidor: senão os outros largariam antes do JÁ.
@@ -143,20 +166,11 @@ export class OnlineRace {
       if (Math.abs(late) > 90) world.t = Math.max(1, Math.round(world.t + late));
       else if (Math.abs(late) > 2) world.t += Math.sign(late);
     }
-    const t = this.frame + this.offset - DELAY;
-    let b = this.snaps.findIndex((s) => s.t >= t);
-    if (b < 0) b = this.snaps.length - 1;
-    const q = this.snaps[b], p = this.snaps[Math.max(0, b - 1)];
-    if (!p || !q) return;
-    const mix = q.t > p.t ? Math.max(0, Math.min(1, (t - p.t) / (q.t - p.t))) : 1;
-    for (const k of this.world.karts) if (k !== this.me) this.apply(k, p.karts[k.id]!, q.karts[k.id]!, mix);
-    this.world.things = q.things.map((e) => {
-      const o = p.things.find((x) => x.id === e.id) ?? e;
-      return {
-        ...e, x: o.x + (e.x - o.x) * mix, y: o.y + (e.y - o.y) * mix, z: o.z + (e.z - o.z) * mix,
-        owner: -1, speed: 0, age: 0, bounces: 0, left: 0, track: NO_TRACK,
-      };
-    });
+    // Quando o que mandamos agora chegar ao servidor, lá já serão estes quadros a mais.
+    const la = this.frame + this.offset + this.volta;
+    for (const k of world.karts) if (k !== this.me) this.apply(k, la);
+    world.things = this.soltos.mostra(la, Math.round(this.volta) + 9, (x, y, z, e) => world.karts.some((k) => !isInvincible(k) && Math.abs(k.y - y) < 30 && Math.hypot(k.x - x, k.z - z) < 30 && (k.id !== e.owner || this.frame - (this.nasceu.get(e.id) ?? 0) > 30)))
+      .map((e) => ({ ...e, speed: 0, age: 0, bounces: 0, left: 0, track: NO_TRACK }));
   }
 
   after(): void {
@@ -165,13 +179,12 @@ export class OnlineRace {
     this.itemLatch = false;
   }
 
-  private apply(k: Kart, p: SnapKart, q: SnapKart, mix: number): void {
-    const far = Math.hypot(q.x - p.x, q.z - p.z) > 400;
-    const m = far ? 1 : mix;
-    k.x = p.x + (q.x - p.x) * m;
-    k.y = p.y + (q.y - p.y) * m;
-    k.z = p.z + (q.z - p.z) * m;
-    k.yaw = k.dir = wrapAngle(p.yaw + wrapAngle(q.yaw - p.yaw) * m);
+  private apply(k: Kart, la: number): void {
+    const q = this.snaps.at(-1)!.karts[k.id]!, v = this.vistas[k.id]?.mostra(la);
+    if (!v) return;
+    const far = Math.hypot(v.x - k.x, v.z - k.z) > 400;
+    k.x = v.x; k.y = v.y; k.z = v.z;
+    k.yaw = k.dir = v.yaw;
     k.speed = q.speed;
     k.drift = q.drift;
     if (q.stage !== turboStage(k)) k.charge = [0, 300, 600, 901][q.stage]!;

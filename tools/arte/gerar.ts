@@ -6,12 +6,14 @@ import { isMainThread, parentPort, Worker, workerData } from 'node:worker_thread
 import { type Malha, malha } from './malha.ts';
 import { canion } from './modelos/canion.ts';
 import { cenario } from './modelos/cenario.ts';
+import { asas } from './modelos/asas.ts';
+import { carros, rodas } from './modelos/karts.ts';
 import { itens } from './modelos/itens.ts';
 import { perigos } from './modelos/perigos.ts';
 import { pilotos } from './modelos/pilotos.ts';
 import type { Modelo } from './sdf.ts';
 
-const MODELOS: Record<string, Modelo> = { ...pilotos(), ...itens(), ...cenario(), ...canion(), ...perigos() };
+const MODELOS: Record<string, Modelo> = { ...pilotos(), ...carros(), ...rodas(), ...asas(), ...itens(), ...cenario(), ...canion(), ...perigos() };
 const SAIDA = new URL('../../src/render/art/modelos.bin', import.meta.url);
 
 /** Por nó: posição quantizada em 16 bits, normal em 8, cor linear em 16, material em 8, índices perto e longe. */
@@ -33,10 +35,10 @@ const menor = (p: number[], a: number) => { let m = Infinity; for (let i = a; i 
 
 if (!isMainThread) {
   const [nome, no] = workerData as [string, string];
-  const modelo = MODELOS[nome]!, kart = nome.startsWith('piloto');
+  const modelo = MODELOS[nome]!, kart = /^(piloto|carro|roda\d|asa\d)/.test(nome);
   const grande = nome.startsWith('c_');
   // No kart, a cabeça não escurece o corpo porque gira separada.
-  malha(modelo[no]!, [], { alcance: grande ? 24 : 2.2, chao: kart ? no === 'corpo' : nome.startsWith('c_') && nome !== 'c_nuvem' && nome !== 'c_balao', oclusao: grande ? 1.4 : 0.3, longe: kart ? 7 : 5 }).then((m) => {
+  malha(modelo[no]!, [], { alcance: grande ? 24 : 2.2, chao: kart ? no === 'corpo' || nome.startsWith('carro') : nome.startsWith('c_') && nome !== 'c_nuvem' && nome !== 'c_balao', oclusao: grande ? 1.4 : 0.3, longe: kart ? 7 : 5 }).then((m) => {
     if (m.pos.length / 3 > 65535) throw new Error(`${nome}.${no}: vértices demais`);
     parentPort!.postMessage(grava(m));
   });

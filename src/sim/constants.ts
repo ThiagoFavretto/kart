@@ -6,10 +6,13 @@ export const MAX_KARTS = 12;
 export const MAX_COINS = 10;
 export const KART_RADIUS = 18; // decisão nossa
 
-export interface Stats { speed: number; accel: number; weight: number; handling: number; turbo: number }
+/** Níveis de 1 a 20; `water` e `air` são a velocidade debaixo d'água e de asa aberta, `traction` a firmeza fora da pista. */
+export interface Stats { speed: number; water: number; air: number; accel: number; weight: number; handling: number; traction: number; turbo: number }
 
 /** Tabelas de F1, 150cc, por nível de 1 a 20. */
 export const topSpeed = (lv: number, coins: number) => 7.5 + 0.025 * lv + 0.05 * Math.min(coins, MAX_COINS);
+/** F1: de asa aberta a diferença entre os níveis é maior. */
+export const airSpeed = (lv: number, coins: number) => 7.6 + 0.045 * lv + 0.05 * Math.min(coins, MAX_COINS);
 export const accelLimit = (lv: number) => 0.03 + 0.005 * lv;
 export const accelRate = (lv: number) => 0.005 + 0.0005 * lv;
 export const steerRate = (lv: number) => (lv <= 10 ? 0.006 + 0.0005 * lv : 0.011 + 0.0004 * (lv - 10));
@@ -38,6 +41,8 @@ export const DRIFT_KEEP = 0.5; // F1
 export const GRIP_ROAD = 0.75; // F1, SlipRt
 export const GRIP_DRIFT = 0.88; // decisão nossa
 export const OFFROAD = 0.5; // F1, terreno médio
+/** F1, SlipRt_SAND: quanto o kart escorrega fora da pista; mais tração, menos deslize. */
+export const gripOff = (lv: number) => 0.925 - 0.003 * (lv - 1);
 
 // Impulsos sem fonte numérica: decisão nossa.
 export const ITEM_BOOST = { frames: 80, power: 1.35, accel: 0.15 };
@@ -104,13 +109,13 @@ export const HIT: Record<HitKind, readonly [stop: number, safe: number]> = {
   crush: [90, 90],
 };
 
-export interface Driver { name: string; color: number; accent: number; stats: Stats }
-/** Personagens próprios. Níveis: decisão nossa, entre os perfis leve e pesado de F6. */
+export interface Driver { name: string; color: number; accent: number }
+/** Personagens próprios. Os pontos de cada um ficam em pecas.ts. */
 export const DRIVERS: readonly Driver[] = [
-  { name: 'Pipoca', color: 0xffc93c, accent: 0xff6b35, stats: { speed: 6, accel: 14, weight: 4, handling: 15, turbo: 15 } },
-  { name: 'Jabuti', color: 0x4fb477, accent: 0xf5e6a8, stats: { speed: 8, accel: 12, weight: 7, handling: 13, turbo: 13 } },
-  { name: 'Lina', color: 0xff5d8f, accent: 0xffffff, stats: { speed: 10, accel: 10, weight: 9, handling: 11, turbo: 12 } },
-  { name: 'Faísca', color: 0x3d8bfd, accent: 0xffe066, stats: { speed: 11, accel: 10, weight: 10, handling: 10, turbo: 10 } },
-  { name: 'Brasa', color: 0xe63946, accent: 0x2b2d42, stats: { speed: 14, accel: 7, weight: 14, handling: 7, turbo: 8 } },
-  { name: 'Trovão', color: 0x6a4c93, accent: 0x8ac926, stats: { speed: 16, accel: 5, weight: 17, handling: 5, turbo: 6 } },
+  { name: 'Pipoca', color: 0xffc93c, accent: 0xff6b35 },
+  { name: 'Jabuti', color: 0x4fb477, accent: 0xf5e6a8 },
+  { name: 'Lina', color: 0xff5d8f, accent: 0xffffff },
+  { name: 'Faísca', color: 0x3d8bfd, accent: 0xffe066 },
+  { name: 'Brasa', color: 0xe63946, accent: 0x2b2d42 },
+  { name: 'Trovão', color: 0x6a4c93, accent: 0x8ac926 },
 ];

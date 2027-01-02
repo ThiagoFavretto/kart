@@ -4,12 +4,13 @@ import { type NetClient, OnlineRace } from '../../src/net/client.ts';
 import { SUNFLOWER } from '../../src/sim/pistas/index.ts';
 import { Track } from '../../src/sim/track.ts';
 import { World } from '../../src/sim/world.ts';
+import { telas } from '../../tools/rede/medir.ts';
 import { type Player, Room } from '../../server/room.ts';
 
 const track = new Track(SUNFLOWER);
 function player(id: number) {
   const inbox: ServerMessage[] = [], snaps: ArrayBuffer[] = [];
-  const p: Player = { id, name: `p${id}`, driver: 0, send: (m) => inbox.push(m), sendBinary: (b) => snaps.push(b) };
+  const p: Player = { id, name: `p${id}`, driver: 0, parts: [1, 1, 0], send: (m) => inbox.push(m), sendBinary: (b) => snaps.push(b) };
   return { p, inbox, snaps };
 }
 
@@ -48,7 +49,7 @@ it('online, o jogador recebe o aviso de casco e vê a planta dos outros', () => 
   a.input.item = true; server.step(); a.input.item = false; server.step();
   expect(server.things[0]!.target).toBe(0);
   server.karts[2]!.plant = 90;
-  const race = new OnlineRace({ sendState() {} } as unknown as NetClient, local, local.karts[0]!);
+  const race = new OnlineRace({ sendState() {}, send() {} } as unknown as NetClient, local, local.karts[0]!);
   race.push(decodeSnapshot(encodeSnapshot(server)));
   race.before();
   expect(local.threats(local.karts[0]!)).toMatchObject([{ kind: 'hunter' }]);
@@ -108,11 +109,19 @@ describe('sala', () => {
     for (const [bots, total] of [[0, 2], [3, 5], [11, 12], [99, 12]] as const) {
       const r = new Room('ABCD'), a = player(1), b = player(2);
       r.join(a.p); r.join(b.p);
-      r.start(a.p, 1, 5, 0, bots);
+      r.start(a.p, 1, 5, { track: 0, bots });
       expect(r.world!.karts).toHaveLength(total);
       const m = b.inbox.findLast((x) => x.t === 'start')!;
       expect(m.t === 'start' && m.entries.filter((e) => e.player === null)).toHaveLength(total - 2);
     }
+  });
+  it('só quem lidera muda a pista, e todos ficam sabendo', () => {
+    const r = new Room('ABCD'), a = player(1), b = player(2);
+    r.join(a.p); r.join(b.p);
+    const setup = () => { const m = b.inbox.findLast((x) => x.t === 'lobby')!; return m.t === 'lobby' && m.setup.track; };
+    r.choose(b.p, { track: 3, bots: 0 }); expect(setup()).toBe(0);
+    r.choose(a.p, { track: 4, bots: 0 }); expect(setup()).toBe(4);
+    r.leave(a.p); r.choose(b.p, { track: 2, bots: 0 }); expect(setup()).toBe(2);
   });
   it('a contagem espera a pista carregar em todos, mas não para sempre', () => {
     const open = () => { const r = new Room('ABCD'), a = player(1), b = player(2); r.join(a.p); r.join(b.p); r.start(a.p, 1, 5); return { r, a, b }; };
@@ -178,4 +187,11 @@ describe('sala', () => {
     r.state(a.p, { ...decodeState(new DataView(encodeState(k, false)))!, x: x + 9000 });
     expect(k.x).toBe(x);
   });
+});
+
+it('com 167 ms de ida e volta, cada um vê o outro perto de onde ele está, sem trancos', () => {
+  const m = telas(1800)!;
+  expect(m.erro).toBeLessThan(25);
+  expect(m.pior).toBeLessThan(60);
+  expect(m.tranco).toBeLessThan(3);
 });

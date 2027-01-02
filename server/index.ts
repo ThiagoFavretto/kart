@@ -3,7 +3,8 @@ import { createServer } from 'node:http';
 import { randomInt } from 'node:crypto';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { DRIVERS, MAX_KARTS } from '../src/sim/constants.ts';
-import { cleanName, type ClientMessage, decodeState, PROTOCOL, type ServerMessage } from '../src/net/protocol.ts';
+import { montagem } from '../src/sim/pecas.ts';
+import { cleanName, type ClientMessage, decodeState, PROTOCOL, type ServerMessage, type Setup } from '../src/net/protocol.ts';
 import { type Player, Room } from './room.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -24,7 +25,7 @@ wss.on('connection', (ws: WebSocket) => {
   let budget = 120;
   const send = (m: ServerMessage) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)); };
   const player: Player = {
-    id: nextId++, name: '', driver: 0, send,
+    id: nextId++, name: '', driver: 0, parts: montagem(null, 0), send,
     // Conexão lenta pula quadros em vez de acumular atraso.
     sendBinary: (d) => { if (ws.readyState === ws.OPEN && ws.bufferedAmount < 16_384) ws.send(d); },
   };
@@ -55,12 +56,15 @@ wss.on('connection', (ws: WebSocket) => {
     let m: ClientMessage;
     try { m = JSON.parse(buf.toString()); } catch { send({ t: 'error', code: 'message' }); return; }
     if (typeof m !== 'object' || m === null) return;
-    if (m.t === 'start') room?.start(player, [0, 1, 2].includes(m.level) ? m.level : 1, randomInt(1, 2 ** 31), Number.isInteger(m.track) && TRACKS[m.track] ? m.track : 0, Number.isInteger(m.bots) && m.bots >= 0 ? m.bots : MAX_KARTS);
+    if (m.t === 'start') room?.start(player, [0, 1, 2].includes(m.level) ? m.level : 1, randomInt(1, 2 ** 31), setup(m));
+    if (m.t === 'setup') room?.choose(player, setup(m));
+    if (m.t === 'kart' && room) { dress(player, m); room.lobby(); }
+    if (m.t === 'ping' && Number.isFinite(m.n)) send({ t: 'pong', n: m.n });
     if (m.t === 'ready') room?.ready(player);
     if ((m.t !== 'create' && m.t !== 'join') || room) return;
     if (m.v !== PROTOCOL) { send({ t: 'error', code: 'version' }); return; }
     player.name = cleanName(m.name);
-    player.driver = Number.isInteger(m.driver) && m.driver >= 0 && m.driver < DRIVERS.length ? m.driver : 0;
+    dress(player, m);
     const target = m.t === 'create' ? openRoom() : rooms.get(String(m.code ?? '').toUpperCase());
     if (!target) { send({ t: 'error', code: m.t === 'create' ? 'full' : 'room' }); return; }
     const problem = target.join(player);
@@ -68,6 +72,13 @@ wss.on('connection', (ws: WebSocket) => {
     room = target;
   });
 });
+
+/** Nada do que vem do navegador entra sem conferir. */
+const setup = (m: Setup): Setup => ({ track: Number.isInteger(m.track) && TRACKS[m.track] ? m.track : 0, bots: Number.isInteger(m.bots) && m.bots >= 0 ? Math.min(m.bots, MAX_KARTS) : MAX_KARTS });
+function dress(p: Player, m: { driver: number; parts: unknown }): void {
+  p.driver = Number.isInteger(m.driver) && m.driver >= 0 && m.driver < DRIVERS.length ? m.driver : 0;
+  p.parts = montagem(m.parts, p.driver);
+}
 
 function openRoom(): Room | undefined {
   if (rooms.size >= MAX_ROOMS) return undefined;

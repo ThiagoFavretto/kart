@@ -9,6 +9,8 @@ import { Graos, Marcas, onda } from './art/efeitos.ts';
 import { Acabamento, ajusta, ambiente, CEU } from './art/luz.ts';
 import { forma } from './art/loja.ts';
 import { pintura, preparaRuido, SOMBRA_COPIAS, TEMPO } from './art/material.ts';
+import { DRIVERS } from '../sim/constants.ts';
+import { Placa } from './placas.ts';
 import { Perigos } from './perigos.ts';
 import { buildScenery, HAZE, type Scenery } from './scenery.ts';
 
@@ -64,6 +66,7 @@ export class View {
   private sunk = false;
   private time = 0;
   private sceneryFor: unknown = null;
+  private readonly placas = new Map<number, Placa>();
   /** Falso enquanto a placa prepara a pista; até lá nada é desenhado e a corrida espera. */
   pronto = false;
   private vez = 0;
@@ -101,19 +104,23 @@ export class View {
   /** Corrida de verdade, e não a do menu. */
   largada(): void { this.finish.recomeca(); }
 
-  load(world: World, me: Kart): void {
+  /** `jogadores`: karts que levam o nome em cima. */
+  load(world: World, me: Kart, jogadores: readonly number[] = []): void {
     this.world = world;
     this.me = me;
     const nova = this.sceneryFor !== world.track;
     if (nova) { if (this.scenery) this.scene.remove(this.scenery.group); this.scenery = buildScenery(world.track); this.scene.add(this.scenery.group); if (this.hazards) this.scene.remove(this.hazards.group); this.hazards = new Perigos(world.track, this.sparks); this.scene.add(this.hazards.group); this.sunk = false; this.climate(); { const t = world.track.theme, l = this.scenery.clima?.luz; if (l && !this.lights.has(t)) this.lights.set(t, ambiente(this.renderer, l)); this.scene.environment = this.lights.get(t) ?? this.light; } this.marks.limpa(); this.sceneryFor = world.track; }
     this.race.clear();
+    for (const p of this.placas.values()) p.solta();
+    this.placas.clear();
+    for (const i of jogadores) { const k = world.karts[i]!, p = new Placa(k.name, DRIVERS[k.driver]!.color); this.placas.set(i, p); this.race.add(p.sprite); }
     for (const m of [this.boxes, this.symbols, this.coins, this.coinsFar]) m?.dispose();
     this.things.clear();
     this.visits = [];
     this.waves = [];
     this.thrown = [];
     this.karts = world.karts.map((k) => {
-      const m = kartModel(k.driver);
+      const m = kartModel(k.driver, k.parts);
       this.race.add(m.root, m.shadow);
       return m;
     });
@@ -266,6 +273,8 @@ export class View {
     m.shadow.rotation.y = yaw + this.lean[i]!;
     m.shadow.scale.set(2.5 * size, 1, 3.5 * size);
     m.shadow.visible = m.root.visible && !here.air && (!k.track.fall || Math.abs(k.track.d) < k.track.w / 2);
+    // O Fantasma some; o nome entregaria onde ele está.
+    this.placas.get(i)?.atualiza(x * SCALE, y * SCALE + (k.glide ? 4.9 : 2.45) * size, z * SCALE, Math.hypot(x * SCALE - this.camPos.x, z * SCALE - this.camPos.z), k.ghost <= 0 && k.respawn <= 0);
     this.carry(m, k);
     this.act(m, k, steer, dt);
     this.orbit(k, i, alpha);

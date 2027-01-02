@@ -22,6 +22,7 @@ export class Hud {
   private tela: CanvasRenderingContext2D | null = null;
   private frame = 0;
   private linhas: HTMLElement[] = [];
+  private readonly rostos: HTMLImageElement[] = [];
   private readonly ink = new Ink();
 
   load(world: World): void {
@@ -32,8 +33,8 @@ export class Hud {
     this.ink.show(0);
     const xs = world.track.samples.map((s) => s.x), zs = world.track.samples.map((s) => s.z);
     const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
-    const k = 312 / Math.max(x1 - x0, z1 - z0);
-    this.at = (x, z) => [180 + (x - (x0 + x1) / 2) * k, 180 + (z - (z0 + z1) / 2) * k];
+    const k = 600 / Math.max(x1 - x0, z1 - z0);
+    this.at = (x, z) => [360 + (x - (x0 + x1) / 2) * k, 360 + (z - (z0 + z1) / 2) * k];
     this.traca(world);
   }
   private at: (x: number, z: number) => [number, number] = () => [0, 0];
@@ -126,10 +127,10 @@ export class Hud {
 
   /** O traçado não muda durante a corrida: fica pronto em uma imagem. */
   private traca(world: World): void {
-    this.fundo.width = this.fundo.height = 360;
+    this.fundo.width = this.fundo.height = 720;
     const c = this.fundo.getContext('2d')!;
     c.lineJoin = 'round';
-    for (const [w, s] of [[22, 'rgba(20,35,63,.65)'], [13, '#fff']] as const) {
+    for (const [w, s] of [[34, 'rgba(20,35,63,.7)'], [20, '#fff']] as const) {
       c.lineWidth = w; c.strokeStyle = s;
       world.track.lanes.forEach((l, b) => {
         c.beginPath();
@@ -140,19 +141,28 @@ export class Hud {
     }
     const s = world.track.at(0), [fx, fy] = this.at(s.x, s.z);
     c.fillStyle = '#ff7a1a';
-    c.fillRect(fx - 3, fy - 10, 6, 20);
+    c.fillRect(fx - 5, fy - 16, 10, 32);
   }
 
   private map(world: World, me: Kart): void {
     const c = (this.tela ??= $<HTMLCanvasElement>('map').getContext('2d')!);
-    c.clearRect(0, 0, 360, 360);
+    c.clearRect(0, 0, 720, 720);
     c.drawImage(this.fundo, 0, 0);
     const spot = (x: number, z: number, r: number, color: string, line: string) => {
-      c.beginPath(); c.arc(...this.at(x, z), r, 0, 7); c.fillStyle = color; c.fill(); c.lineWidth = 3; c.strokeStyle = line; c.stroke();
+      c.beginPath(); c.arc(...this.at(x, z), r, 0, 7); c.fillStyle = color; c.fill(); c.lineWidth = 5; c.strokeStyle = line; c.stroke();
     };
-    for (const k of world.karts) if (k !== me) spot(k.x, k.z, 8, hex(DRIVERS[k.driver]!.color), '#14233f');
-    for (const e of world.things) if (e.kind === 'blue' || (e.kind === 'hunter' && e.target === me.id)) spot(e.x, e.z, 9, e.kind === 'blue' ? '#2f7bff' : '#e5262b', '#fff');
-    spot(me.x, me.z, 12, hex(DRIVERS[me.driver]!.color), '#ff7a1a');
+    // Os primeiros colocados por cima dos últimos, e o próprio por cima de todos.
+    for (let p = world.karts.length; p > 0; p--) for (const k of world.karts) if (k.place === p && k !== me) this.rosto(c, k, 24, '#fff');
+    for (const e of world.things) if (e.kind === 'blue' || (e.kind === 'hunter' && e.target === me.id)) spot(e.x, e.z, 15, e.kind === 'blue' ? '#2f7bff' : '#e5262b', '#fff');
+    this.rosto(c, me, 34, '#ff7a1a');
+  }
+
+  /** Rosto do piloto em um disco da cor dele. */
+  private rosto(c: CanvasRenderingContext2D, k: Kart, r: number, anel: string): void {
+    const [x, y] = this.at(k.x, k.z), img = (this.rostos[k.driver] ??= Object.assign(new Image(), { src: FACES[k.driver] ?? '' }));
+    c.beginPath(); c.arc(x, y, r + 5, 0, 7); c.fillStyle = anel; c.fill();
+    c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = hex(DRIVERS[k.driver]!.color); c.fill();
+    if (img.complete && img.naturalWidth) c.drawImage(img, x - r * 1.2, y - r * 1.25, r * 2.4, r * 2.4);
   }
 }
 

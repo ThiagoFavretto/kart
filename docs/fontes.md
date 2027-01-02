@@ -4,7 +4,7 @@ Consultadas em 01/01/2027. Confiança: **A** = fabricante ou documentação ofic
 
 | Id | Fonte | Conf. | O que sustenta |
 |---|---|---|---|
-| F1 | [Mario Wiki: estatísticas internas do MK8DX](https://www.mariowiki.com/Mario_Kart_8_Deluxe_in-game_statistics) | B | velocidade, aceleração, curva, peso, limiares e duração do mini-turbo, fora da pista, tempo parado e invencível |
+| F1 | [Mario Wiki: estatísticas internas do MK8DX](https://www.mariowiki.com/Mario_Kart_8_Deluxe_in-game_statistics) | B | velocidade, aceleração, curva, peso, limiares e duração do mini-turbo, fora da pista, tempo parado e invencível; pontos de cada piloto, carro, roda e paraquedas, cuja soma é o nível de 0 a 20 |
 | F2 | [Mario Wiki: Mini-Turbo](https://www.mariowiki.com/Mini-Turbo) | B | carga de 5 ou 2 unidades por quadro, três níveis, cores |
 | F3 | [Mario Wiki: probabilidade de itens do MK8](https://www.mariowiki.com/Mario_Kart_8_item_probability_distributions) | B | tabela por distância do líder. É do MK8 de Wii U: a do Deluxe não foi publicada na wiki |
 | F4 | [Mario Wiki: MK8 Deluxe](https://www.mariowiki.com/Mario_Kart_8_Deluxe) | B | botões, dois itens, direção assistida |
@@ -59,9 +59,12 @@ Consultadas em 01/01/2027. Confiança: **A** = fabricante ou documentação ofic
 | F54 | [Mario Wiki: Mount Wario](https://www.mariowiki.com/Mount_Wario) | B | percurso comprido com menos repetição, dividido em três trechos, com voos |
 | F55 | [Mario Wiki: Big Blue](https://www.mariowiki.com/Big_Blue) | B | percurso único em trechos, com caminhos separados, argolas de impulso e voos |
 | F56 | [Mario Wiki: Sunshine Airport](https://www.mariowiki.com/Sunshine_Airport) | B | caminho por cima e por baixo do mesmo obstáculo e dois voos |
+| F58 | [GINX: melhor combinação](https://www.ginx.tv/en/8-best-kart-combo) | C | Peach, Teddy Buggy, Roller e Cloud Glider como boa opção em 150cc |
+| F59 | [VideoGamer: combinações para 150cc](https://www.videogamer.com/guides/mario-kart-8-deluxe-best-combos-for-150cc) | C | Waluigi, Wiggler, Roller e Paper Glider como melhor no geral |
+| F60 | [Valve: Source Multiplayer Networking](https://developer.valvesoftware.com/wiki/Source_Multiplayer_Networking) e [Lag Compensation](https://developer.valvesoftware.com/wiki/Lag_Compensation) | A | tick rate, atraso de exibição dos outros e volta no tempo no servidor para conferir o tiro |
 | F52 | [Gamer Journalist: itens para trás no 8 Deluxe](https://gamerjournalist.com/how-to-put-items-behind-you-mario-kart-8-deluxe/) e [Prima Games: itens](https://primagames.com/eguides/mario-kart-8-deluxe-eguide/how-to-drive/items) | C | analógico para a frente com o botão de item joga a banana adiante; só o botão deixa atrás; distância do arremesso não aparece |
 
-F52 foi lida pelo resumo da busca. F29 a F32 foram lidas pelo resumo da busca, não pela página inteira.
+F52 e F60 foram lidas pelo resumo da busca. F29 a F32 foram lidas pelo resumo da busca, não pela página inteira.
 
 Velocidade dos cascos em número: procurada em 01/01/2027 na Mario Wiki, no wiki de modificação do MK8 e em planilhas da comunidade, sem resultado. O aviso de casco do MK8 também não tem descrição escrita em fonte que abriu.
 

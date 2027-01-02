@@ -55,8 +55,8 @@ describe('acelerar', () => {
     r.k.input.gas = true;
     putAt(r.k, oval.length * 0.2, 0, 0);
     r.run(500);
-    expect(r.k.speed).toBeCloseTo(7.75, 1);
-    expect(r.k.speed).toBeLessThanOrEqual(7.76);
+    expect(r.k.speed).toBeCloseTo(7.8, 1);
+    expect(r.k.speed).toBeLessThanOrEqual(7.81);
   });
   it('moedas aumentam a máxima', () => {
     const r = rig();
@@ -122,7 +122,7 @@ describe('derrapagem', () => {
   });
   it('três níveis e impulso ao soltar', () => {
     const r = start(1);
-    const lv = C.DRIVERS[2]!.stats.turbo;
+    const lv = r.k.stats.turbo;
     for (const n of [1, 2, 3] as const) {
       while (r.k.charge < C.turboThreshold(lv, n)) { expect(turboStage(r.k)).toBe(n - 1); r.hold(1, 1); }
       expect(turboStage(r.k)).toBe(n);

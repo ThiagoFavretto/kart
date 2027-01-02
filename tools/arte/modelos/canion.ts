@@ -10,21 +10,6 @@ const camadas = (sol = 0.25): Peca['cor'] => (x, y, z, _a, ny) => {
 /** Estrias horizontais que a erosão deixa. */
 const estria = (f: F, amp: number): F => (x, y, z) => f(x, y, z) + amp * (Math.sin(y * 1.15) + 0.5 * Math.sin(y * 2.9 + 1));
 
-/** A origem do modelo fica 1,6 m acima do chão do kart. */
-const baixa = (f: F): F => move(f, [0, -1.6, 0]);
-function asa(): Peca[] {
-  // Vela em arco com nervuras, presa ao kart por hastes.
-  const meia = 2.05, vela: F = (x, y, z) => {
-    const u = Math.min(1, Math.abs(x) / meia), cord = 0.95 * Math.sqrt(1 - u * u * 0.72), zc = z + 0.15 + u * u * 0.55, v = zc / cord;
-    const alto = 2.95 - 0.62 * u * u + 0.16 * (1 - v * v) - 0.05 * Math.abs(Math.sin(u * 9.4));
-    return Math.max((Math.abs(y - alto) - 0.045) * 0.75, (Math.abs(zc) - cord) * 0.8, Math.abs(x) - meia);
-  };
-  const cor: Peca['cor'] = (x, _y, z) => (Math.abs(x) > 1.72 || z > 0.62 - x * x * 0.14 ? 0xffc61a : Math.floor(Math.abs(x) / 0.34 + 0.5) % 2 ? 0xffffff : 0xe8354a);
-  return [
-    peca((x, y, z, a, ny) => (cor as (...q: number[]) => number)(x, y, z, a, ny), baixa(vela), g(0.035, 0.005, { rug: 0.55 })),
-    peca(0x2b3044, baixa(espelha(une(0.02, cap([0.28, 0.9, -0.75], [0.95, 2.85, -0.1], 0.035), cap([0.28, 0.9, -0.75], [0.2, 3.02, -0.55], 0.03), cap([0.3, 0.9, 0.45], [0.95, 2.85, -0.05], 0.022)))), g(0.028, 0.006, { rug: 0.3, met: 0.7 })),
-  ];
-}
 function helice(): Peca[] {
   const pa: F = (x, y, z) => gira(elips([0, 0.3, 0], [0.13, 0.27, 0.035]), [0, 0.6, 0], [0, 0.3, 0])(x, y, z);
   return [
@@ -78,7 +63,7 @@ function mureta(): Peca[] {
     peca(0xf4e2b0, une(0, toro([0, 0.95, 0], 'z', 0.115, 0.035), toro([0, 0.5, 0], 'z', 0.085, 0.03)), g(0.03, 0.008))];
 }
 export const canion = (): Record<string, Modelo> => ({
-  i_asa: { tudo: asa() }, i_helice: { tudo: helice() },
+  i_helice: { tudo: helice() },
   c_arco: { tudo: arco() }, c_pilar: { tudo: pilar() }, c_rochedo: { tudo: rochedo() }, c_cacto: { tudo: cacto() }, c_pinheiro: { tudo: pinheiro() },
   c_alga: { tudo: alga() }, c_coral: { tudo: coral() }, c_peixe: { tudo: peixe() }, c_mureta: { tudo: mureta() },
 });

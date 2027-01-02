@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { type Item, RING } from '../sim/items.ts';
 import type { ThingKind } from '../sim/world.ts';
 import { chama, type Chama } from './art/efeitos.ts';
-import { forma } from './art/loja.ts';
+import { DE_FABRICA, type Montagem } from '../sim/pecas.ts';
+import { forma, montado, tingida } from './art/loja.ts';
 import { pintura } from './art/material.ts';
-import { CABECA, CARROCERIA, EIXOS } from './art/medidas.ts';
+import { ALTO_EIXO, CABECA, EIXOS, RAIO } from './art/medidas.ts';
 import { Bracos } from './piloto.ts';
 
 /** Monta no jogo os modelos esculpidos em tools/arte. Medidas em metros: 1 unidade do jogo = 0,05 m. */
@@ -47,36 +48,40 @@ const BLOB_MAT = new THREE.ShaderMaterial({
   fragmentShader: 'varying vec2 v; void main(){ vec2 q = max(abs(v) - vec2(.35, .5), 0.) / vec2(.65, .5); gl_FragColor = vec4(.03, .04, .1, .62 * pow(1. - clamp(length(q), 0., 1.), 1.6)); }',
 });
 
-export function kartModel(driver: number): KartModel {
+export function kartModel(driver: number, [carro, roda, asa]: Montagem = DE_FABRICA[driver]!): KartModel {
   const nome = `piloto${driver}`, tint = pintura({ contorno: 0.42 });
-  const [x, f, t] = EIXOS[CARROCERIA[driver]!]!, [alto, tam] = CABECA[driver]!;
+  const [x, f, t] = EIXOS[carro]!, [alto, tam] = CABECA[driver]!;
   const root = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group();
-  const malhas: THREE.Mesh[] = [];
-  const poe = (n: string, pai: THREE.Object3D) => { const m = peca(`${nome}.${n}`, tint); malhas.push(m); pai.add(m); return m; };
+  const trocas: [THREE.Mesh, (longe: boolean) => THREE.BufferGeometry][] = [];
+  const poe = (g: (longe: boolean) => THREE.BufferGeometry, pai: THREE.Object3D) => { const m = new THREE.Mesh(g(false), tint); m.castShadow = m.receiveShadow = true; trocas.push([m, g]); pai.add(m); return m; };
+  // Rodas maiores ou menores sobem ou baixam o kart inteiro.
+  const casco = new THREE.Group();
+  casco.position.y = RAIO[roda]! - ALTO_EIXO;
   root.add(body);
-  poe('corpo', body);
-  poe('cabeca', head);
+  body.add(casco);
+  poe((l) => montado(driver, carro, l), casco);
+  poe((l) => forma(`${nome}.cabeca`, l), head);
   head.position.set(0, alto, -0.16);
   head.scale.setScalar(tam);
-  body.add(head);
+  casco.add(head);
   const wheels: THREE.Object3D[] = [], front: THREE.Object3D[] = [];
   for (const [a, z] of [[-x, f], [x, f], [-x, t], [x, t]] as const) {
     const pivot = new THREE.Group();
-    pivot.position.set(a, 0.34, z);
-    wheels.push(poe('roda', pivot));
-    body.add(pivot);
+    pivot.position.set(a, ALTO_EIXO, z);
+    wheels.push(poe((l) => tingida(`roda${roda}.tudo`, driver, l), pivot));
+    casco.add(pivot);
     if (z > 0) front.push(pivot);
   }
-  const arms = new Bracos(driver, body, tint);
-  malhas.push(...arms.malhas);
+  const arms = new Bracos(driver, casco, tint);
+  for (const m of arms.malhas) trocas.push([m, (l) => forma(m.userData.nome as string, l)]);
   const held = new THREE.Group();
   held.position.set(0, 0.25, -2);
   root.add(held);
-  const pesada = CARROCERIA[driver] === 'pesada';
+  const pesada = carro === 4;
   const flames = (pesada ? [-0.4, -0.24, 0.24, 0.4] : [-0.27, 0.27]).map((a) => {
     const c = chama(pesada ? 0.85 : 1);
     c.mesh.position.set(a, 0.6, -1.33);
-    body.add(c.mesh);
+    casco.add(c.mesh);
     return c;
   });
   const rocket = peca('i_foguete.tudo', tint);
@@ -84,11 +89,12 @@ export function kartModel(driver: number): KartModel {
   rocket.position.y = -0.25;
   rocket.visible = false;
   root.add(rocket);
-  const glider = peca('i_asa.tudo', tint), prop = peca('i_helice.tudo', tint);
+  const glider = new THREE.Mesh(tingida(`asa${asa}.tudo`, driver), tint), prop = peca('i_helice.tudo', tint);
   glider.position.set(0, 1.6, 0);
   prop.position.set(0, 0.62, -1.5);
   glider.visible = prop.visible = false;
-  body.add(glider, prop);
+  glider.castShadow = true;
+  casco.add(glider, prop);
   const shadow = new THREE.Mesh(BLOB, BLOB_MAT);
   shadow.scale.set(2.5, 1, 3.5);
   let longe = false;
@@ -97,7 +103,7 @@ export function kartModel(driver: number): KartModel {
     detail(far) {
       if (far === longe) return;
       longe = far;
-      for (const m of malhas) m.geometry = forma(m.userData.nome as string, far);
+      for (const [m, g] of trocas) m.geometry = g(far);
       // De longe, a sombra dos braços se perde na do corpo.
       for (const m of arms.malhas) m.castShadow = !far;
     },

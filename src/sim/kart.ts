@@ -1,6 +1,7 @@
 import * as C from './constants.ts';
 import { type Item, RING } from './items.ts';
 import { bodies, pose, SLAB } from './perigos.ts';
+import { type Montagem, montagem, niveis } from './pecas.ts';
 import { HOOP, BASE, noTrack, type Projection, type Track, wrapAngle } from './track.ts';
 
 export interface Input {
@@ -26,6 +27,8 @@ export interface Kart {
   id: number;
   name: string;
   driver: number;
+  /** Carro, rodas e paraquedas, e os níveis que a combinação dá. */
+  parts: Montagem; stats: C.Stats;
   control: Control;
   assist: boolean;
   input: Input;
@@ -75,7 +78,7 @@ export type EventType =
   | 'hit' | 'block' | 'coin' | 'box' | 'use' | 'throw' | 'explode' | 'bite' | 'lap' | 'finish' | 'draft' | 'go' | 'deploy' | 'ink' | 'steal' | 'gift' | 'glide' | 'splash'
   | 'lift' | 'slam' | 'erupt' | 'impact';
 
-export const statsOf = (k: Kart) => C.DRIVERS[k.driver]!.stats;
+export const statsOf = (k: Kart) => k.stats;
 export const turboStage = (k: Kart): 0 | 1 | 2 | 3 => {
   const lv = statsOf(k).turbo;
   if (k.charge >= C.turboThreshold(lv, 3) && !k.assist) return 3;
@@ -83,13 +86,13 @@ export const turboStage = (k: Kart): 0 | 1 | 2 | 3 => {
 };
 export const isInvincible = (k: Kart) => k.star > 0 || k.rocket > 0 || k.safe > 0 || k.respawn > 0 || k.ghost > 0;
 
-export function createKart(id: number, name: string, driver: number, control: Control, track: Track): Kart {
+export function createKart(id: number, name: string, driver: number, control: Control, track: Track, parts: Montagem = montagem(null, driver)): Kart {
   // Grade de duas colunas atrás da linha.
   const back = 90 + id * 42;
   const d = id % 2 ? -55 : 55;
   const p = track.place(-back, d);
   return {
-    id, name, driver, control, assist: false, input: idleInput(),
+    id, name, driver, parts, stats: niveis(driver, parts), control, assist: false, input: idleInput(),
     x: p.x, y: p.y, z: p.z, vy: 0, yaw: p.heading, dir: p.heading, speed: 0, grounded: true,
     track: { ...noTrack(p.i), s: track.wrap(-back), d, y: p.y }, prog: -back,
     drift: 0, charge: 0, driftHeld: false, driftWanted: false, boost: 0, boostPower: 1, boostAccel: 0, trick: false, launched: false, glide: false, wet: false,
@@ -154,7 +157,7 @@ export function driveKart(k: Kart, track: Track, t: number, emit: Emit): void {
   if (t === 0) launch(k, emit);
   if (k.respawn > 0) { k.speed = 0; return; }
 
-  const max = C.topSpeed(st.speed, k.coins) * k.skill;
+  const max = (k.glide ? C.airSpeed(st.air, k.coins) : C.topSpeed(k.wet ? st.water : st.speed, k.coins)) * k.skill;
   if (k.stop > 0) {
     k.speed *= 0.93;
     k.driftWanted = false;
@@ -166,7 +169,7 @@ export function driveKart(k: Kart, track: Track, t: number, emit: Emit): void {
   }
 
   // Aderência: a direção do movimento persegue a do kart.
-  const road = k.ink > 0 ? C.GRIP_INK : k.drift ? C.GRIP_DRIFT : C.GRIP_ROAD;
+  const road = k.ink > 0 ? C.GRIP_INK : k.drift ? C.GRIP_DRIFT : k.offroad ? C.gripOff(st.traction) : C.GRIP_ROAD;
   const grip = k.glide ? C.GLIDE.grip : k.wet ? Math.max(road, C.WATER.grip) : road;
   if (k.grounded || k.glide) k.dir = wrapAngle(k.dir + wrapAngle(k.yaw - k.dir) * (1 - grip));
   move(k, track, t, emit);

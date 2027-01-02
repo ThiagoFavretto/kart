@@ -4,6 +4,7 @@ import { family, full, HOLDABLE, type Item, RING, rollItem, SAFE_FROM_GHOST, SHI
 import {
   type Control, createKart, driveKart, type Emit, type EventType, giveBoost, hitKart, isInvincible, type Kart, rescue, ringAngle, ringFront, shiftSlots, type Slot, statsOf, takeGift, tickTimers, wash,
 } from './kart.ts';
+import type { Montagem } from './pecas.ts';
 import { noTrack, type Projection, type Track, wrapAngle } from './track.ts';
 
 import { bodies, pose, spotOf } from './perigos.ts';
@@ -20,7 +21,7 @@ export interface Thing {
 export interface GameEvent { type: EventType; kart: number; value: number; x: number; y: number; z: number; item?: Item; hit?: C.HitKind }
 /** Algo que persegue um kart. `side` vai de -1 (esquerda da tela) a 1. */
 export interface Threat { kind: 'hunter' | 'blue'; gap: number; side: number }
-export interface Entry { name: string; driver: number; control: Control }
+export interface Entry { name: string; driver: number; control: Control; parts?: Montagem }
 
 const THING_RADIUS = 30;
 const BLAST = 130;
@@ -53,6 +54,8 @@ export class World {
   /** Modo de testes: a corrida não acaba, e o Casco azul persegue `mark` em vez do líder. */
   readonly endless: boolean;
   mark: Kart | null = null;
+  /** Onde cada kart estava na última conferência de golpes. */
+  private readonly was: { x: number; z: number }[];
   private seed: number;
   private nextThing = 1;
   private rareLock = 20 * C.FPS;
@@ -65,11 +68,12 @@ export class World {
     this.lapSeed = seed % 3;
     this.authority = options.authority ?? true;
     this.endless = options.endless ?? false;
-    this.karts = entries.map((e, i) => createKart(i, e.name, e.driver, e.control, track));
+    this.karts = entries.map((e, i) => createKart(i, e.name, e.driver, e.control, track, e.parts));
     for (const k of this.karts) {
       k.lane = this.random() * 2 - 1;
       if (k.control === 'bot') k.skill = botSkill(k, options.level ?? 1);
     }
+    this.was = this.karts.map((k) => ({ x: k.x, z: k.z }));
     this.boxes = track.boxes.map(() => 0);
     this.coins = track.coins.map(() => 0);
   }
@@ -480,6 +484,20 @@ export class World {
     const keep: Thing[] = [];
     for (const e of this.things) if (this.stepThing(e)) keep.push(e);
     this.things = keep;
+    this.karts.forEach((k, i) => { const w = this.was[i]!; w.x = k.x; w.z = k.z; });
+  }
+
+  /**
+   * Quanto falta para encostar, no instante em que os dois mais se aproximaram neste quadro. Conferir só o fim do quadro
+   * deixava passar: um casco e um kart de frente andam 23 por quadro, e o kart de quem joga longe anda 24 de uma vez.
+   */
+  private closest(k: Kart, e: Thing, x0: number, z0: number): number {
+    const w = this.was[k.id]!;
+    let wx = w.x, wz = w.z;
+    if (Math.hypot(k.x - wx, k.z - wz) > 100) { wx = k.x; wz = k.z; } // voltou à pista ou saltou
+    const ax = wx - x0, az = wz - z0, bx = k.x - e.x - ax, bz = k.z - e.z - az, q = bx * bx + bz * bz;
+    const f = q ? Math.max(0, Math.min(1, -(ax * bx + az * bz) / q)) : 0;
+    return Math.hypot(ax + bx * f, az + bz * f);
   }
 
   private blocked(e: Thing): boolean {
@@ -489,8 +507,10 @@ export class World {
   private stepThing(e: Thing): boolean {
     const { track } = this;
     e.age++;
+    // No primeiro quadro a conta começa no kart que jogou: quem está colado nele também é atingido.
+    const o = e.age === 1 && !e.left ? this.karts[e.owner] : undefined, from = o && Math.hypot(o.x - e.x, o.z - e.z) < 80 ? o : e, x0 = from.x, z0 = from.z;
     if (e.kind === 'blue') return this.stepBlue(e);
-    if (e.kind === 'boomerang') return this.stepBoomerang(e);
+    if (e.kind === 'boomerang') return this.stepBoomerang(e, x0, z0);
     if (e.speed > 0) {
       if (e.target >= 0) this.home(e);
       e.x += Math.sin(e.dir) * e.speed;
@@ -518,9 +538,9 @@ export class World {
     if ((e.kind === 'bomb' || e.kind === 'banana') && e.left && e.age < FLIGHT) return e.age > -Infinity; // -Infinity: destruída por outro objeto
     for (const k of this.karts) {
       if ((e.owner === k.id && e.age < (e.kind === 'banana' && e.left ? MINE : 30)) || k.ghost > 0) continue;
-      const dx = k.x - e.x, dz = k.z - e.z;
-      if (k.slots[0]?.out && e.kind !== 'bomb' && Math.hypot(dx, dz) < (e.speed ? C.RING.reach : 40) && Math.abs(k.y - e.y) < 30 && this.guard(k, e.x, e.z)) return false;
-      if (dx * dx + dz * dz > THING_RADIUS ** 2 || Math.abs(k.y - e.y) > 30 || k.respawn > 0) continue;
+      const near = this.closest(k, e, x0, z0), w = this.was[k.id]!, dx = w.x - x0, dz = w.z - z0;
+      if (k.slots[0]?.out && e.kind !== 'bomb' && near < (e.speed ? C.RING.reach : 40) && Math.abs(k.y - e.y) < 30 && this.guard(k, e.x, e.z)) return false;
+      if (near > THING_RADIUS || Math.abs(k.y - e.y) > 30 || k.respawn > 0) continue;
       if (e.kind === 'bomb') { this.explode(e); return false; }
       // Item segurado atrás bloqueia o que vem por trás (F6).
       const fromBehind = -(Math.sin(k.yaw) * -dx + Math.cos(k.yaw) * -dz) > 0;
@@ -537,7 +557,7 @@ export class World {
   }
 
   /** F39: vai, volta para a mão do dono e acerta nos dois sentidos. `bounces` vira 1 na volta. */
-  private stepBoomerang(e: Thing): boolean {
+  private stepBoomerang(e: Thing, x0: number, z0: number): boolean {
     const o = this.karts[e.owner]!;
     if (e.age > C.BOOMERANG.out) e.bounces = 1;
     if (e.bounces) {
@@ -554,9 +574,11 @@ export class World {
     if (!e.track.fall && Math.abs(e.track.d) > e.track.w / 2 + e.track.verge) e.bounces = 1;
     e.y = e.track.y;
     for (const k of this.karts) {
-      if (k === o || k.ghost > 0 || k.respawn > 0 || Math.hypot(k.x - e.x, k.z - e.z) > C.RING.reach || Math.abs(k.y - e.y) > 30) continue;
+      if (k === o || k.ghost > 0 || k.respawn > 0 || Math.abs(k.y - e.y) > 30) continue;
+      const near = this.closest(k, e, x0, z0);
+      if (near > C.RING.reach) continue;
       if (this.guard(k, e.x, e.z)) { e.bounces = 1; continue; }
-      if (Math.hypot(k.x - e.x, k.z - e.z) < THING_RADIUS) this.hit(k, 'disc', e.owner);
+      if (near < THING_RADIUS) this.hit(k, 'disc', e.owner);
     }
     for (const q of this.things) if (q.speed < 20 && q.kind !== 'bomb' && q.kind !== 'boomerang' && Math.abs(q.y - e.y) < 30 && Math.hypot(q.x - e.x, q.z - e.z) < 26) q.age = -Infinity;
     return true;

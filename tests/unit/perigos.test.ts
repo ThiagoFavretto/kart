@@ -105,8 +105,8 @@ it('a posição depende só do relógio: dois mundos com histórias diferentes c
 
 describe('online', () => {
   const race = () => {
-    const r = new Room('ABCD'), inbox: unknown[] = [], p: Player = { id: 1, name: 'eu', driver: 2, send: (m) => { inbox.push(m); }, sendBinary() {} };
-    r.join(p); r.start(p, 1, 5, 3, 0); r.ready(p);
+    const r = new Room('ABCD'), inbox: unknown[] = [], p: Player = { id: 1, name: 'eu', driver: 2, parts: [2, 1, 2], send: (m) => { inbox.push(m); }, sendBinary() {} };
+    r.join(p); r.start(p, 1, 5, { track: 3, bots: 0 }); r.ready(p);
     while (r.world!.t < when(press, 2) + press.period) r.step();
     return { r, p, w: r.world! };
   };

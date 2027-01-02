@@ -29,19 +29,19 @@ try {
     await p.addInitScript(({ pista, nivel }) => {
       localStorage.setItem('kart', JSON.stringify({ track: pista }));
       if (nivel) localStorage.setItem('kart-nivel', String(nivel));
-      let s = 12345, agora = 1000, fila = null;
+      let s = 12345, agora = 1000, fila = [];
       Math.random = () => { s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff; return s / 0x80000000; };
       window.__real = performance.now.bind(performance);
       performance.now = () => agora; Date.now = () => 1.7e12 + agora;
-      window.requestAnimationFrame = (f) => { fila = f; return 1; };
-      window.__tic = (ms = 1000 / 60 + 1e-6) => { agora += ms; const f = fila; fila = null; f?.(agora); };
+      window.requestAnimationFrame = (f) => { fila.push(f); return 1; };
+      window.__tic = (ms = 1000 / 60 + 1e-6) => { agora += ms; const l = fila; fila = []; for (const f of l) f(agora); };
       window.__semente = (n) => { s = n; };
     }, { pista, nivel: +o.nivel });
     await p.goto(`http://localhost:${srv.address().port}/`);
     await p.waitForFunction(() => window.__kart, null, { timeout: 60000, polling: 50 });
     const cdp = await c.newCDPSession(p);
     const carga = await p.evaluate((nivel) => {
-      const t = __real(); __tic(); __semente(99); document.getElementById('solo').click();
+      const t = __real(); __tic(); __semente(99); document.getElementById('solo').click(); document.getElementById('race')?.click();
       const k = window.__kart; k.race.me.control = 'bot';
       if (nivel && k.view.finish.nivel !== nivel) { k.view.finish.nivel = nivel; dispatchEvent(new Event('resize')); }
       return __real() - t;

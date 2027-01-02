@@ -1,12 +1,13 @@
 import { DRIVERS, MAX_KARTS } from '../src/sim/constants.ts';
 import { type EventType, isWet, type Kart } from '../src/sim/kart.ts';
+import { type Montagem, montagem } from '../src/sim/pecas.ts';
 import { TRACKS } from '../src/sim/pistas/index.ts';
 import { Track } from '../src/sim/track.ts';
 import { World } from '../src/sim/world.ts';
-import { encodeSnapshot, type KartState, type RaceEntry, type ServerMessage, SNAPSHOT_EVERY } from '../src/net/protocol.ts';
+import { encodeSnapshot, type KartState, type RaceEntry, type ServerMessage, type Setup, SNAPSHOT_EVERY } from '../src/net/protocol.ts';
 
 export interface Player {
-  id: number; name: string; driver: number;
+  id: number; name: string; driver: number; parts: Montagem;
   send(msg: ServerMessage): void;
   sendBinary(data: ArrayBuffer): void;
 }
@@ -26,6 +27,7 @@ export class Room {
   private seats: Seat[] = [];
   private loading = new Set<Player>();
   private patience = 0;
+  private setup: Setup = { track: 0, bots: MAX_KARTS };
 
   constructor(code: string) { this.code = code; }
 
@@ -56,23 +58,31 @@ export class Room {
   }
 
   lobby(): void {
-    const players = this.players.map((p, i) => ({ id: p.id, name: p.name, driver: p.driver, host: i === 0 }));
-    for (const p of this.players) p.send({ t: 'lobby', code: this.code, you: p.id, players, racing: this.racing });
+    const players = this.players.map((p, i) => ({ id: p.id, name: p.name, driver: p.driver, parts: p.parts, host: i === 0 }));
+    for (const p of this.players) p.send({ t: 'lobby', code: this.code, you: p.id, players, racing: this.racing, setup: this.setup });
+  }
+
+  /** Só quem lidera a sala muda a pista e os adversários. */
+  choose(by: Player, setup: Setup): void {
+    if (this.racing || this.players[0] !== by) return;
+    this.setup = setup;
+    this.lobby();
   }
 
   ready(p: Player): void { this.loading.delete(p); }
 
-  /** `bots`: quantos o computador dirige, até completar a grade. */
-  start(by: Player, level: number, seed: number, track = 0, bots = MAX_KARTS): void {
+  start(by: Player, level: number, seed: number, setup: Setup = { track: 0, bots: MAX_KARTS }): void {
     if (this.racing || this.players[0] !== by) return;
-    const humans: RaceEntry[] = this.players.map((p) => ({ name: p.name, driver: p.driver, player: p.id }));
+    this.setup = setup;
+    const { track, bots } = setup;
+    const humans: RaceEntry[] = this.players.map((p) => ({ name: p.name, driver: p.driver, parts: p.parts, player: p.id }));
     const rivals: RaceEntry[] = Array.from({ length: Math.min(bots, MAX_KARTS - humans.length) }, (_, i) => {
       const driver = (i + seed) % DRIVERS.length;
-      return { name: DRIVERS[driver]!.name, driver, player: null };
+      return { name: DRIVERS[driver]!.name, driver, parts: montagem(null, driver), player: null };
     });
     // Computador larga na frente, como em uma primeira corrida.
     const entries = [...rivals, ...humans];
-    this.world = new World(tracks[track]!, entries.map((e) => ({ name: e.name, driver: e.driver, control: e.player === null ? 'bot' : 'remote' })), seed, { level });
+    this.world = new World(tracks[track]!, entries.map((e) => ({ name: e.name, driver: e.driver, parts: e.parts, control: e.player === null ? 'bot' : 'remote' })), seed, { level });
     this.seats = this.players.map((player, i) => ({ player, kart: this.world!.karts[rivals.length + i]!, itemQueue: [] }));
     this.loading = new Set(this.players);
     this.patience = PATIENCE;
